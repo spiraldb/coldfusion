@@ -1252,7 +1252,8 @@ async fn assert_added_columns_and_empty_snapshots_keep_their_schema(format: Data
         .await
         .unwrap();
     assert_eq!(plan.schema(), provider.schema());
-    assert_eq!(plan.output_partitioning().partition_count(), 4);
+    // Empty task sets use the scan's existing two-partition cap.
+    assert_eq!(plan.output_partitioning().partition_count(), 2);
     assert!(collect(plan, context.task_ctx()).await.unwrap().is_empty());
 }
 
