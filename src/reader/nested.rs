@@ -29,13 +29,14 @@ use datafusion::arrow::datatypes::{DataType, FieldRef};
 use iceberg::Result;
 use iceberg::spec::NestedFieldRef;
 use vortex::array::arrays::ConstantArray;
-use vortex::array::{ArrayRef, ExecutionCtx, IntoArray};
+use vortex::array::{ArrayRef, ExecutionCtx, IntoArray, require_input};
 use vortex::arrow::{ArrowSessionExt, ExecuteArrowExt};
 use vortex::dtype::DType;
-use vortex::error::{VortexResult, vortex_err};
+use vortex::error::{VortexResult, vortex_err, vortex_panic};
 use vortex::expr::Expression;
 use vortex::scalar_fn::{
-    Arity, ChildName, ExecutionArgs, ScalarFnId, ScalarFnVTable, ScalarFnVTableExt,
+    Arity, ChildName, ExecutionArgs, ScalarFnExecutionResult, ScalarFnId, ScalarFnVTable,
+    ScalarFnVTableExt,
 };
 use vortex::session::VortexSession;
 
@@ -113,15 +114,41 @@ impl ScalarFnVTable for NestedFieldTransform {
     }
     fn execute(
         &self,
+        _: &Options,
+        _: &dyn ExecutionArgs,
+        _: &mut ExecutionCtx,
+    ) -> VortexResult<ArrayRef> {
+        vortex_panic!("nested-field callback uses incremental execute_step")
+    }
+    fn execute_step(
+        &self,
         o: &Options,
         args: &dyn ExecutionArgs,
         ctx: &mut ExecutionCtx,
-    ) -> VortexResult<ArrayRef> {
-        let session = ctx.session().clone();
-        let array = args.get(0)?.execute_arrow(Some(&o.0.source), ctx)?;
-        let result = adapt(&array, &o.0.source, &o.0.target, &o.0.defaults, ctx)?;
-        session.arrow().from_arrow_array(result, &o.0.target)
+    ) -> VortexResult<ScalarFnExecutionResult> {
+        require_input!(args, 0 => crate::arrow_ready::ColumnarOrVariant);
+        let input = args.get(0)?;
+        if !crate::arrow_ready::is_ready_for(&input, Some(&o.0.source)) {
+            return vortex::array::arrays::ScalarFnArray::try_new(
+                NestedFieldTransform.bind(o.clone()),
+                vec![crate::arrow_ready::prepare_for(input, Some(&o.0.source))?],
+            )
+            .map(IntoArray::into_array)
+            .map(ScalarFnExecutionResult::done);
+        }
+        evaluate_nested_fields(o, args, ctx).map(ScalarFnExecutionResult::done)
     }
+}
+
+fn evaluate_nested_fields(
+    o: &Options,
+    args: &dyn ExecutionArgs,
+    ctx: &mut ExecutionCtx,
+) -> VortexResult<ArrayRef> {
+    let session = ctx.session().clone();
+    let array = args.get(0)?.execute_arrow(Some(&o.0.source), ctx)?;
+    let result = adapt(&array, &o.0.source, &o.0.target, &o.0.defaults, ctx)?;
+    session.arrow().from_arrow_array(result, &o.0.target)
 }
 
 fn missing(

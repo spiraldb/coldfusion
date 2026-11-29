@@ -18,6 +18,7 @@
 //! Parallel Parquet and Vortex scans of Iceberg snapshots in DataFusion.
 
 mod arrow;
+mod arrow_ready;
 mod predicate;
 mod reader;
 
