@@ -27,15 +27,18 @@ use datafusion::arrow::record_batch::{RecordBatch, RecordBatchOptions};
 use datafusion::common::{DataFusionError, Result};
 use datafusion::physical_expr::PhysicalExpr;
 use datafusion::physical_expr::expressions::{Column, Literal};
-use vortex::array::arrays::ConstantArray;
+use vortex::array::arrays::dict::{DictArrayExt, DictArraySlotsExt};
+use vortex::array::arrays::{ChunkedArray, Constant, ConstantArray, Dict, DictArray};
+use vortex::array::builtins::ArrayBuiltins;
 use vortex::array::{ArrayRef, ExecutionCtx, IntoArray};
 use vortex::arrow::{ArrowSessionExt, ExecuteArrowExt};
-use vortex::dtype::DType;
-use vortex::error::{VortexResult, vortex_ensure, vortex_err};
+use vortex::dtype::{DType, Nullability, PType};
+use vortex::error::{VortexResult, vortex_ensure, vortex_err, vortex_panic};
 use vortex::expr::{Expression, get_item, root};
 use vortex::scalar::Scalar;
 use vortex::scalar_fn::{
-    Arity, ChildName, ExecutionArgs, ScalarFnId, ScalarFnVTable, ScalarFnVTableExt,
+    Arity, ChildName, ExecutionArgs, ScalarFnExecutionResult, ScalarFnId, ScalarFnVTable,
+    ScalarFnVTableExt,
 };
 
 use super::convert::{NativeCandidates, ScanExpressionConverter};
@@ -280,65 +283,92 @@ impl ScalarFnVTable for DFScalarFn {
     }
     fn execute(
         &self,
+        _: &Options,
+        _: &dyn ExecutionArgs,
+        _: &mut ExecutionCtx,
+    ) -> VortexResult<ArrayRef> {
+        vortex_panic!("DataFusion callbacks use incremental execute_step")
+    }
+
+    fn execute_step(
+        &self,
         options: &Options,
         args: &dyn ExecutionArgs,
         ctx: &mut ExecutionCtx,
-    ) -> VortexResult<ArrayRef> {
-        if options
-            .all_true_batches
-            .as_ref()
-            .is_some_and(|count| count.load(Ordering::Relaxed) >= 3)
-        {
-            return Ok(ConstantArray::new(
-                Scalar::bool(true, options.dtype.nullability()),
-                args.row_count(),
-            )
-            .into_array());
-        }
-        let session = ctx.session().clone();
-        let arrow = session.arrow();
-        let columns = options
-            .schema
-            .fields()
-            .iter()
-            .enumerate()
-            .map(|(index, field)| args.get(index)?.execute_arrow(Some(field), ctx))
-            .collect::<VortexResult<Vec<_>>>()?;
-        let batch = RecordBatch::try_new_with_options(
-            options.schema.clone(),
-            columns,
-            &RecordBatchOptions::new().with_row_count(Some(args.row_count())),
-        )?;
-        let result = options
-            .expression
-            .evaluate(&batch)
-            .and_then(|value| value.into_array_of_size(args.row_count()));
-        let result = match result {
-            Ok(result) => result,
-            Err(_) if options.mode == Mode::Hint => {
-                Arc::new(BooleanArray::from(vec![true; args.row_count()]))
-            }
-            Err(error) => return Err(vortex_err!("DataFusion expression failed: {error}")),
-        };
-        vortex_ensure!(
-            result.data_type() == options.output.data_type(),
-            "DF expression returned an unexpected Arrow type"
-        );
-        if let Some(count) = &options.all_true_batches
-            && let Some(mask) = result.as_any().downcast_ref::<BooleanArray>()
-            && !mask.is_empty()
-        {
-            if mask.true_count() == mask.len() {
-                let _ = count.try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-                    Some(count.saturating_add(1))
-                });
-            } else {
-                count.store(0, Ordering::Relaxed);
-            }
-        }
-        arrow.from_arrow_array(result, &options.output)
+    ) -> VortexResult<ScalarFnExecutionResult> {
+        incremental::execute_step(options, args, ctx)
     }
+
     fn is_infallible(&self, options: &Options) -> bool {
         options.infallible
     }
 }
+
+mod incremental;
+
+#[cfg(test)]
+fn evaluate_dictionary(
+    options: &Options,
+    inputs: &[ArrayRef],
+    len: usize,
+    _ctx: &mut ExecutionCtx,
+) -> VortexResult<Option<ArrayRef>> {
+    incremental::dictionary(options, inputs, len)
+}
+
+fn evaluate(
+    options: &Options,
+    inputs: Vec<ArrayRef>,
+    len: usize,
+    ctx: &mut ExecutionCtx,
+) -> VortexResult<ArrayRef> {
+    let session = ctx.session().clone();
+    let arrow = session.arrow();
+    let columns = options
+        .schema
+        .fields()
+        .iter()
+        .zip(inputs)
+        .map(|(field, input)| input.execute_arrow(Some(field), ctx))
+        .collect::<VortexResult<Vec<_>>>()?;
+    let batch = RecordBatch::try_new_with_options(
+        options.schema.clone(),
+        columns,
+        &RecordBatchOptions::new().with_row_count(Some(len)),
+    )?;
+    let result = options
+        .expression
+        .evaluate(&batch)
+        .and_then(|value| value.into_array_of_size(len));
+    let result = match result {
+        Ok(result) => result,
+        Err(_) if options.mode == Mode::Hint => Arc::new(BooleanArray::new(
+            datafusion::arrow::buffer::BooleanBuffer::new_set(len),
+            None,
+        )),
+        Err(error) => return Err(vortex_err!("DataFusion expression failed: {error}")),
+    };
+    vortex_ensure!(
+        result.data_type() == options.output.data_type(),
+        "DF expression returned an unexpected Arrow type"
+    );
+    if let Some(count) = &options.all_true_batches
+        && let Some(mask) = result.as_any().downcast_ref::<BooleanArray>()
+        && !mask.is_empty()
+    {
+        if mask.true_count() == mask.len() {
+            let _ = count.try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                Some(count.saturating_add(1))
+            });
+        } else {
+            count.store(0, Ordering::Relaxed);
+        }
+    }
+    arrow.from_arrow_array(result, &options.output)
+}
+
+#[cfg(test)]
+mod null_dictionary_tests;
+
+#[cfg(test)]
+mod variant_tests;

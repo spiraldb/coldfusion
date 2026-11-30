@@ -703,11 +703,11 @@ mod tests {
     }
 
     #[test]
-    fn unrepresentable_results_stay_in_datafusion() {
+    fn native_duration_and_unrepresentable_decimal_results() {
         let batch = input();
         let duration: Arc<dyn PhysicalExpr> =
             Arc::new(Literal::new(ScalarValue::DurationNanosecond(Some(1))));
-        assert!(try_convert(&duration, &batch.schema()).unwrap().is_none());
+        assert!(try_convert(&duration, &batch.schema()).unwrap().is_some());
         let schema = datafusion::arrow::datatypes::Schema::new(vec![Field::new(
             "decimal",
             DataType::Decimal128(38, 0),

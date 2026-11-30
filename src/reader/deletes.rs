@@ -34,14 +34,15 @@ use futures::TryStreamExt;
 use iceberg::scan::FileScanTask;
 use iceberg::spec::{DataContentType, Schema};
 use iceberg::{Error, ErrorKind, Result};
-use vortex::array::{ArrayRef, ExecutionCtx, VortexSessionExecute};
+use vortex::array::{ArrayRef, ExecutionCtx, IntoArray, VortexSessionExecute, require_input};
 use vortex::arrow::{ArrowSessionExt, ExecuteArrowExt};
 use vortex::dtype::{DType, Nullability};
-use vortex::error::VortexResult;
+use vortex::error::{VortexResult, vortex_panic};
 use vortex::expr::{Expression, get_item, root};
 use vortex::layout::scan::scan_builder::ScanBuilder;
 use vortex::scalar_fn::{
-    Arity, ChildName, ExecutionArgs, ScalarFnId, ScalarFnVTable, ScalarFnVTableExt,
+    Arity, ChildName, ExecutionArgs, ScalarFnExecutionResult, ScalarFnId, ScalarFnVTable,
+    ScalarFnVTableExt,
 };
 use vortex::scan::selection::Selection;
 
@@ -343,27 +344,60 @@ impl ScalarFnVTable for KeepUndeleted {
     }
     fn execute(
         &self,
+        _: &DeleteKeys,
+        _: &dyn ExecutionArgs,
+        _: &mut ExecutionCtx,
+    ) -> VortexResult<ArrayRef> {
+        vortex_panic!("delete-key callback uses incremental execute_step")
+    }
+    fn execute_step(
+        &self,
         o: &DeleteKeys,
         args: &dyn ExecutionArgs,
         ctx: &mut ExecutionCtx,
-    ) -> VortexResult<ArrayRef> {
-        let session = ctx.session().clone();
-        let columns =
-            o.0.fields
-                .iter()
-                .enumerate()
-                .map(|(i, field)| args.get(i)?.execute_arrow(Some(field), ctx))
-                .collect::<VortexResult<Vec<_>>>()?;
-        let encoded = o.0.converter.convert_columns(&canonical_keys(columns))?;
-        let keep = BooleanArray::from(
-            encoded
-                .iter()
-                .map(|row| !o.0.rows.contains(row.as_ref()))
-                .collect::<Vec<_>>(),
-        );
-        session.arrow().from_arrow_array(
-            Arc::new(keep),
-            &Field::new("keep", DataType::Boolean, false),
-        )
+    ) -> VortexResult<ScalarFnExecutionResult> {
+        for i in 0..o.0.fields.len() {
+            require_input!(args, i => crate::arrow_ready::ColumnarOrVariant);
+        }
+        for i in 0..o.0.fields.len() {
+            let input = args.get(i)?;
+            if !crate::arrow_ready::is_ready_for(&input, Some(&o.0.fields[i])) {
+                let mut inputs = (0..o.0.fields.len())
+                    .map(|i| args.get(i))
+                    .collect::<VortexResult<Vec<_>>>()?;
+                inputs[i] = crate::arrow_ready::prepare_for(input, Some(&o.0.fields[i]))?;
+                return vortex::array::arrays::ScalarFnArray::try_new(
+                    KeepUndeleted.bind(o.clone()),
+                    inputs,
+                )
+                .map(IntoArray::into_array)
+                .map(ScalarFnExecutionResult::done);
+            }
+        }
+        evaluate_delete_keys(o, args, ctx).map(ScalarFnExecutionResult::done)
     }
+}
+
+fn evaluate_delete_keys(
+    o: &DeleteKeys,
+    args: &dyn ExecutionArgs,
+    ctx: &mut ExecutionCtx,
+) -> VortexResult<ArrayRef> {
+    let session = ctx.session().clone();
+    let columns =
+        o.0.fields
+            .iter()
+            .enumerate()
+            .map(|(i, field)| args.get(i)?.execute_arrow(Some(field), ctx))
+            .collect::<VortexResult<Vec<_>>>()?;
+    let encoded = o.0.converter.convert_columns(&canonical_keys(columns))?;
+    let mut keep = datafusion::arrow::array::BooleanBufferBuilder::new(encoded.num_rows());
+    for row in &encoded {
+        keep.append(!o.0.rows.contains(row.as_ref()));
+    }
+    let keep = BooleanArray::new(keep.finish(), None);
+    session.arrow().from_arrow_array(
+        Arc::new(keep),
+        &Field::new("keep", DataType::Boolean, false),
+    )
 }

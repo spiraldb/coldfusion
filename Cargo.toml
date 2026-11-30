@@ -51,9 +51,9 @@ parquet = "=60.1.0"
 parquet-reader = { package = "parquet", version = "=58.4.2", default-features = false, features = ["arrow"] }
 serde_json = "1"
 tokio = { version = "1.47", default-features = false, features = ["rt-multi-thread", "sync"] }
-vortex = { git = "https://github.com/vortex-data/vortex.git", rev = "253e4426ef3f3caaa4952d56af624087168a768a", features = ["tokio"] }
-vortex-datafusion = { git = "https://github.com/vortex-data/vortex.git", rev = "253e4426ef3f3caaa4952d56af624087168a768a", default-features = false }
-vortex-parquet = { git = "https://github.com/spiraldb/vortex-parquet", rev = "516d9d12e593962f196a55ccdb59cf93666b8418" }
+vortex = { git = "https://github.com/vortex-data/vortex.git", rev = "bc7deb470d114745f6b4989ef06a230dc371c370", features = ["tokio"] }
+vortex-datafusion = { git = "https://github.com/vortex-data/vortex.git", rev = "bc7deb470d114745f6b4989ef06a230dc371c370", default-features = false }
+vortex-parquet = { git = "https://github.com/spiraldb/vortex-parquet", rev = "10ab87b9b30f3cb582ef14be2c1c760147d4811b" }
 
 [dev-dependencies]
 arrow-array-iceberg = { package = "arrow-array", version = "59.3.2", features = ["ffi"] }
