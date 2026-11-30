@@ -30,7 +30,6 @@ use vortex::dtype::{DType, Nullability};
 use vortex::error::VortexResult;
 use vortex::expr::transform::replace;
 use vortex::expr::{BoundExpression, Expression, dynamic_expression, get_item, lit, pack, root};
-use vortex::functions::between::find_between;
 use vortex::functions::dynamic_expression::{DynamicExpressionSource, input_field_name};
 
 use super::convert::ScanExpressionConverter;
@@ -109,11 +108,6 @@ impl DynamicExpressionSource for Source {
             .ok_or_else(|| {
                 vortex::error::vortex_err!("Exact dynamic expression became unsupported")
             })?;
-        let expression = replace(expression, &root(), self.scope_projection.clone()).bind(scope)?;
-        if self.converter.restricts_dynamic_hints() {
-            find_between(expression)
-        } else {
-            Ok(expression)
-        }
+        replace(expression, &root(), self.scope_projection.clone()).bind(scope)
     }
 }

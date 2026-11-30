@@ -25,7 +25,6 @@ use datafusion::logical_expr::Operator;
 use datafusion::physical_expr::expressions::{BinaryExpr, CastExpr, InListExpr, NegativeExpr};
 use datafusion::physical_expr::projection::ProjectionExprs;
 use datafusion::physical_expr::{PhysicalExpr, ScalarFunctionExpr};
-use datafusion::physical_plan::joins::HashTableLookupExpr;
 use vortex::expr::Expression;
 use vortex::scalar_fn::builtin::operators::BooleanOperator;
 use vortex::session::VortexSession;
@@ -39,30 +38,13 @@ use super::df_scalar::{Mode, native_infallible};
 pub(super) struct ScanExpressionConverter {
     native: Arc<DefaultExpressionConverter>,
     pub(super) session: VortexSession,
-    native_or_membership_dynamic_hints: bool,
 }
 impl ScanExpressionConverter {
     pub(super) fn new(session: VortexSession) -> Self {
         Self {
             native: Arc::new(DefaultExpressionConverter::new(session.clone())),
             session,
-            native_or_membership_dynamic_hints: false,
         }
-    }
-    pub(super) fn with_native_or_membership_dynamic_hints(mut self) -> Self {
-        self.native_or_membership_dynamic_hints = true;
-        self
-    }
-    pub(super) fn restricts_dynamic_hints(&self) -> bool {
-        self.native_or_membership_dynamic_hints
-    }
-    #[cfg(test)]
-    pub(super) fn native(
-        &self,
-        expr: &Arc<dyn PhysicalExpr>,
-        schema: &Schema,
-    ) -> Result<Option<Expression>> {
-        self.native_with(expr, schema, &mut NativeCandidates::default())
     }
     pub(super) fn native_with(
         &self,
@@ -134,13 +116,6 @@ impl ScanExpressionConverter {
                 BooleanOperator::Or
             };
             return Ok(Some(vortex::expr::binary(operator, left, right)));
-        }
-        // Keep direct membership in DF's evaluator; other opaque hints may retain extra rows.
-        if mode == Mode::Hint
-            && self.native_or_membership_dynamic_hints
-            && !expr.is::<HashTableLookupExpr>()
-        {
-            return Ok(None);
         }
         super::df_scalar::lower(self, expr, schema, mode, candidates)
     }
@@ -385,6 +360,14 @@ mod tests {
 
     use super::*;
 
+    fn native(
+        converter: &ScanExpressionConverter,
+        expr: &Arc<dyn PhysicalExpr>,
+        schema: &Schema,
+    ) -> Result<Option<Expression>> {
+        converter.native_with(expr, schema, &mut NativeCandidates::default())
+    }
+
     #[test]
     fn native_numeric_casts_match_datafusion_at_boundaries() {
         use datafusion::arrow::array::{
@@ -448,8 +431,7 @@ mod tests {
         ] {
             let column = Arc::new(Column::new(name, batch.schema().index_of(name).unwrap()));
             let cast: Arc<dyn PhysicalExpr> = Arc::new(CastExpr::new(column, target, None));
-            let native = converter
-                .native(&cast, &batch.schema())
+            let native = native(&converter, &cast, &batch.schema())
                 .unwrap()
                 .expect("shared converter supports this native cast");
             let input = session
@@ -477,8 +459,7 @@ mod tests {
         let narrowing: Arc<dyn PhysicalExpr> =
             Arc::new(CastExpr::new(signed, DataType::Int8, None));
         assert!(
-            converter
-                .native(&narrowing, &batch.schema())
+            native(&converter, &narrowing, &batch.schema())
                 .unwrap()
                 .is_none()
         );
@@ -500,7 +481,7 @@ mod tests {
         let predicate: Arc<dyn PhysicalExpr> =
             Arc::new(BinaryExpr::new(bound, Operator::And, membership));
         let converter = ScanExpressionConverter::new(VortexSession::default());
-        assert!(converter.native(&predicate, &schema).unwrap().is_some());
+        assert!(native(&converter, &predicate, &schema).unwrap().is_some());
     }
 
     #[test]
@@ -512,7 +493,7 @@ mod tests {
         let arithmetic: Arc<dyn PhysicalExpr> =
             Arc::new(BinaryExpr::new(value, Operator::Plus, maximum));
         let converter = ScanExpressionConverter::new(VortexSession::default());
-        assert!(converter.native(&arithmetic, &schema).unwrap().is_none());
+        assert!(native(&converter, &arithmetic, &schema).unwrap().is_none());
     }
 
     #[test]
@@ -602,7 +583,7 @@ mod tests {
                 Arc::new(Column::new("b", 1)),
             ));
             assert_eq!(
-                converter.native(&arithmetic, &schema).unwrap().is_some(),
+                native(&converter, &arithmetic, &schema).unwrap().is_some(),
                 expected,
                 "{arithmetic} with {schema:?}",
             );
@@ -615,14 +596,14 @@ mod tests {
         let value: Arc<dyn PhysicalExpr> = Arc::new(Column::new("value", 0));
         let converter = ScanExpressionConverter::new(VortexSession::default());
         let negative: Arc<dyn PhysicalExpr> = Arc::new(NegativeExpr::new(value.clone()));
-        assert!(converter.native(&negative, &schema).unwrap().is_none());
+        assert!(native(&converter, &negative, &schema).unwrap().is_none());
         for target in [
             DataType::Decimal128(19, 2),
             DataType::Decimal128(18, 1),
             DataType::Decimal128(19, 3),
         ] {
             let cast: Arc<dyn PhysicalExpr> = Arc::new(CastExpr::new(value.clone(), target, None));
-            assert!(converter.native(&cast, &schema).unwrap().is_none());
+            assert!(native(&converter, &cast, &schema).unwrap().is_none());
         }
     }
 
@@ -642,18 +623,18 @@ mod tests {
         ] {
             let predicate: Arc<dyn PhysicalExpr> =
                 Arc::new(BinaryExpr::new(value.clone(), operator, zero.clone()));
-            assert!(converter.native(&predicate, &schema).unwrap().is_none());
+            assert!(native(&converter, &predicate, &schema).unwrap().is_none());
         }
         for negated in [false, true] {
             let predicate: Arc<dyn PhysicalExpr> = Arc::new(
                 InListExpr::try_new(value.clone(), vec![zero.clone()], negated, &schema).unwrap(),
             );
-            assert!(converter.native(&predicate, &schema).unwrap().is_none());
+            assert!(native(&converter, &predicate, &schema).unwrap().is_none());
         }
         for operator in [Operator::Plus, Operator::Divide] {
             let arithmetic: Arc<dyn PhysicalExpr> =
                 Arc::new(BinaryExpr::new(value.clone(), operator, zero.clone()));
-            assert!(converter.native(&arithmetic, &schema).unwrap().is_some());
+            assert!(native(&converter, &arithmetic, &schema).unwrap().is_some());
         }
     }
 }

@@ -35,7 +35,7 @@ use datafusion::datasource::MemTable;
 use datafusion::logical_expr::Operator;
 use datafusion::physical_expr::PhysicalExpr;
 use datafusion::physical_expr::expressions::{
-    BinaryExpr, Column, DynamicFilterPhysicalExpr, Literal as PhysicalLiteral,
+    BinaryExpr, CaseExpr, Column, DynamicFilterPhysicalExpr, Literal as PhysicalLiteral,
 };
 use datafusion::physical_plan::filter_pushdown::{
     ChildFilterPushdownResult, ChildPushdownResult, FilterPushdownPhase, PushedDown,
@@ -1252,7 +1252,8 @@ async fn assert_added_columns_and_empty_snapshots_keep_their_schema(format: Data
         .await
         .unwrap();
     assert_eq!(plan.schema(), provider.schema());
-    assert_eq!(plan.output_partitioning().partition_count(), 4);
+    // Empty task sets use the scan's existing two-partition cap.
+    assert_eq!(plan.output_partitioning().partition_count(), 2);
     assert!(collect(plan, context.task_ctx()).await.unwrap().is_empty());
 }
 
@@ -1471,6 +1472,139 @@ async fn dynamic_filters_remain_live_after_projection_and_field_rename() {
         .collect::<Vec<_>>();
     keys.sort_unstable();
     assert_eq!(keys, (200..255).collect::<Vec<_>>());
+}
+
+fn membership(keys: &[i64], key: Arc<dyn PhysicalExpr>) -> Arc<dyn PhysicalExpr> {
+    use datafusion::common::hash_utils::create_hashes;
+    use datafusion::physical_plan::joins::join_hash_map::JoinHashMapU32;
+    use datafusion::physical_plan::joins::utils::JoinHashMapType;
+    use datafusion::physical_plan::joins::{HashTableLookupExpr, Map, SeededRandomState};
+
+    let state = SeededRandomState::with_seed(17);
+    let values: ArrayRef = Arc::new(Int64Array::from_iter_values(keys.iter().copied()));
+    let mut hashes = vec![0; keys.len()];
+    create_hashes(&[values], state.random_state(), &mut hashes).unwrap();
+    let mut map = JoinHashMapU32::with_capacity(hashes.len());
+    map.update_from_iter(Box::new(hashes.iter().enumerate()), 0);
+    Arc::new(
+        HashTableLookupExpr::new(
+            vec![key],
+            state,
+            None,
+            vec![Some(Arc::new(Map::HashMap(Box::new(map))))],
+            "provider_membership".into(),
+            None,
+        )
+        .unwrap(),
+    )
+}
+
+fn projected_ids(batches: &[RecordBatch]) -> Vec<i64> {
+    let mut ids = batches
+        .iter()
+        .flat_map(|batch| {
+            batch
+                .column(1)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap()
+                .values()
+                .to_vec()
+        })
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    ids
+}
+
+#[tokio::test]
+async fn dynamic_membership_hints_follow_updates_in_both_formats() {
+    use datafusion::physical_plan::execution_plan::reset_plan_states;
+
+    for format in [DataFileFormat::Parquet, DataFileFormat::Vortex] {
+        let fixture = Fixture::new_with_format(true, format).await;
+        let context = fixture.context();
+        let provider = IcebergTableProvider::try_new(fixture.table).unwrap();
+        let plan = provider
+            .scan(&context.state(), Some(&[1, 0]), &[], None)
+            .await
+            .unwrap();
+        let key: Arc<dyn PhysicalExpr> = Arc::new(Column::new("id", 1));
+        let dynamic = Arc::new(DynamicFilterPhysicalExpr::new(
+            vec![key.clone()],
+            membership(&[2, 5], key.clone()),
+        ));
+        let plan = with_dynamic_filter(plan, dynamic.clone(), &context);
+
+        let first = collect(plan.clone(), context.task_ctx()).await.unwrap();
+        assert_eq!(projected_ids(&first), vec![2, 5], "{format:?}");
+        dynamic.update(membership(&[97, 205], key)).unwrap();
+        let second = collect(reset_plan_states(plan).unwrap(), context.task_ctx())
+            .await
+            .unwrap();
+        assert_eq!(projected_ids(&second), vec![97, 205], "{format:?}");
+    }
+}
+
+#[tokio::test]
+async fn dynamic_opaque_case_hints_filter_scans_without_consuming_residual() {
+    use datafusion::physical_plan::execution_plan::reset_plan_states;
+    use datafusion::physical_plan::filter::FilterExec;
+
+    for format in [DataFileFormat::Parquet, DataFileFormat::Vortex] {
+        let fixture = Fixture::new_with_format(true, format).await;
+        let context = fixture.context();
+        let provider = IcebergTableProvider::try_new(fixture.table).unwrap();
+        let plan = provider
+            .scan(&context.state(), Some(&[1, 0]), &[], None)
+            .await
+            .unwrap();
+        let key: Arc<dyn PhysicalExpr> = Arc::new(Column::new("id", 1));
+        let predicate = |selected| {
+            let integer = |value| {
+                Arc::new(PhysicalLiteral::new(ScalarValue::Int64(Some(value))))
+                    as Arc<dyn PhysicalExpr>
+            };
+            let bounds = Arc::new(BinaryExpr::new(
+                Arc::new(BinaryExpr::new(key.clone(), Operator::GtEq, integer(40))),
+                Operator::And,
+                Arc::new(BinaryExpr::new(key.clone(), Operator::LtEq, integer(100))),
+            ));
+            let case = Arc::new(
+                CaseExpr::try_new(
+                    Some(key.clone()),
+                    vec![(integer(selected), membership(&[selected], key.clone()))],
+                    Some(Arc::new(PhysicalLiteral::new(ScalarValue::Boolean(Some(
+                        false,
+                    ))))),
+                )
+                .unwrap(),
+            );
+            Arc::new(BinaryExpr::new(bounds, Operator::And, case)) as Arc<dyn PhysicalExpr>
+        };
+        let dynamic = Arc::new(DynamicFilterPhysicalExpr::new(
+            vec![key.clone()],
+            predicate(47),
+        ));
+        // The public pushdown result remains No: the parent must keep its residual.
+        let plan = with_dynamic_filter(plan, dynamic.clone(), &context);
+        let residual = Arc::new(FilterExec::try_new(dynamic.clone(), plan.clone()).unwrap());
+
+        for selected in [47, 97] {
+            dynamic.update(predicate(selected)).unwrap();
+            // Check the scan itself before the residual can repair a discarded CASE.
+            let scanned = collect(reset_plan_states(plan.clone()).unwrap(), context.task_ctx())
+                .await
+                .unwrap();
+            assert_eq!(projected_ids(&scanned), vec![selected], "{format:?}");
+            let filtered = collect(
+                reset_plan_states(residual.clone()).unwrap(),
+                context.task_ctx(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(projected_ids(&filtered), vec![selected], "{format:?}");
+        }
+    }
 }
 
 #[tokio::test]
