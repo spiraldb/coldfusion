@@ -49,6 +49,7 @@ impl ScanExpressionConverter {
             native_or_membership_dynamic_hints: false,
         }
     }
+    #[cfg(test)]
     pub(super) fn with_native_or_membership_dynamic_hints(mut self) -> Self {
         self.native_or_membership_dynamic_hints = true;
         self
