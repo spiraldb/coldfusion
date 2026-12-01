@@ -68,19 +68,17 @@ redundant DataFusion residuals. `with_exact_filter_pushdown(false)` retains thos
 residuals. Both formats always use the shared Vortex readers and expression converter.
 
 The shared source uses one converter for static filters and computed
-projections. It extracts compatible native subtrees and embeds remaining synchronous
-DataFusion expressions as a typed, process-local `DFScalarFn`. Volatile expressions
+projections. It calls Vortex’s composable converter at each expression node and
+uses a typed, process-local `DFScalarFn` for unsupported fragments. This lets native
+expressions call back into DataFusion for individual children. Volatile expressions
 stay in DataFusion. Conditional branches remain together unless extraction preserves
 their evaluation domain. A small conservative tree walk marks only proven infallible
 operations as safe for speculative evaluation; unknown operations are still accepted
 inside the callback.
 
-Vortex and mixed-format scans use generation-aware live join filters and the same
-callback. Parquet-only scans push native dynamic bounds and direct hash-membership
-hints. Opaque CASE and unsupported hints remain above the scan; the join enforces
-the complete predicate.
-After three nonempty evaluations retain every row, an opaque advisory callback
-may return true until its dynamic generation changes. The join still enforces
+Both formats use generation-aware live join filters with the same converter and
+DataFusion callback. After three nonempty evaluations retain every row, an
+opaque advisory callback may return true until its dynamic generation changes. The join still enforces
 the exact predicate. This heuristic avoids repeatedly evaluating redundant
 CASE/hash hints. Selective results restart sampling before the callback switches
 off; a new dynamic generation always resumes evaluation.
@@ -115,7 +113,7 @@ page execution and its Arrow fallback for unsupported nested shapes.
 Reader and DataFusion integration changes stay in ColdFusion;
 Parquet layout improvements belong in vortex-parquet. All Git dependencies are public.
 Vortex core and its DataFusion adapter use the same upstream `develop` revision,
-including the merged advisory-conversion API. Iceberg uses its own released Vortex
+which provides the composable expression converter. Iceberg uses its own released Vortex
 internally; Vortex arrays do not cross that boundary. Its Arrow 59 schemas cross
 the stable Arrow C Data Interface into DataFusion's Arrow 60.
 

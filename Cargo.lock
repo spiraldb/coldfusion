@@ -1331,6 +1331,7 @@ dependencies = [
  "arrow-schema 60.1.0",
  "async-trait",
  "datafusion",
+ "datafusion-functions-nested",
  "futures",
  "iceberg",
  "moka",
@@ -2494,9 +2495,9 @@ dependencies = [
 
 [[package]]
 name = "fastlanes"
-version = "0.8.2"
+version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8ecfed9994b53d8bab778667fa2404fddad952d1828a132c14ed8e58a32b7af"
+checksum = "c966d9bb8e3cd79271b9700a056b645eb6aff63d2ae9a52b3f816edaa5288629"
 dependencies = [
  "const_for",
  "cpufeatures 0.3.1",
@@ -5496,7 +5497,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vortex"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "vortex-alp 0.1.0",
  "vortex-array 0.1.0",
@@ -5571,7 +5572,7 @@ dependencies = [
 [[package]]
 name = "vortex-alp"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "alp 0.0.6",
  "fearless_simd",
@@ -5609,7 +5610,7 @@ dependencies = [
 [[package]]
 name = "vortex-array"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arc-swap",
  "arcref",
@@ -5696,7 +5697,7 @@ dependencies = [
 [[package]]
 name = "vortex-array-macros"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5717,7 +5718,7 @@ dependencies = [
 [[package]]
 name = "vortex-arrow"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arrow-array 60.1.0",
  "arrow-buffer 60.2.0",
@@ -5766,7 +5767,7 @@ dependencies = [
 [[package]]
 name = "vortex-btrblocks"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "itertools 0.14.0",
  "parking_lot 0.12.5",
@@ -5826,11 +5827,10 @@ dependencies = [
 [[package]]
 name = "vortex-buffer"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "allocator-api2",
  "arrow-buffer 60.2.0",
- "bitvec",
  "bytes",
  "fearless_simd",
  "fearless_simd_macros",
@@ -5861,7 +5861,7 @@ dependencies = [
 [[package]]
 name = "vortex-bytebool"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "num-traits",
  "vortex-array 0.1.0",
@@ -5890,7 +5890,7 @@ dependencies = [
 [[package]]
 name = "vortex-compressor"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "num-traits",
  "parking_lot 0.12.5",
@@ -5927,7 +5927,7 @@ dependencies = [
 [[package]]
 name = "vortex-compute"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "vortex-buffer 0.1.0",
 ]
@@ -5944,7 +5944,7 @@ dependencies = [
 [[package]]
 name = "vortex-datafusion"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arrow-array 60.1.0",
  "arrow-schema 60.1.0",
@@ -5965,6 +5965,7 @@ dependencies = [
  "futures",
  "itertools 0.14.0",
  "object_store",
+ "parking_lot 0.12.5",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -5976,7 +5977,7 @@ dependencies = [
 [[package]]
 name = "vortex-datetime-parts"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "num-traits",
  "prost",
@@ -6008,7 +6009,7 @@ dependencies = [
 [[package]]
 name = "vortex-decimal-byte-parts"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "num-traits",
  "prost",
@@ -6041,7 +6042,7 @@ dependencies = [
 [[package]]
 name = "vortex-edition"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "parking_lot 0.12.5",
  "vortex-error 0.1.0",
@@ -6062,7 +6063,7 @@ dependencies = [
 [[package]]
 name = "vortex-elias-fano"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "num-traits",
  "prost",
@@ -6075,7 +6076,7 @@ dependencies = [
 [[package]]
 name = "vortex-error"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arrow-schema 60.1.0",
  "flatbuffers",
@@ -6101,7 +6102,7 @@ dependencies = [
 [[package]]
 name = "vortex-expr"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "itertools 0.14.0",
  "parking_lot 0.12.5",
@@ -6132,9 +6133,9 @@ dependencies = [
 [[package]]
 name = "vortex-fastlanes"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
- "fastlanes 0.8.2",
+ "fastlanes 0.8.3",
  "fearless_simd",
  "itertools 0.14.0",
  "num-traits",
@@ -6170,7 +6171,7 @@ dependencies = [
 [[package]]
 name = "vortex-file"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arrow-array 60.1.0",
  "arrow-schema 60.1.0",
@@ -6269,7 +6270,7 @@ dependencies = [
 [[package]]
 name = "vortex-fsst"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "fsst-rs",
  "num-traits",
@@ -6303,7 +6304,7 @@ dependencies = [
 [[package]]
 name = "vortex-functions"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arrow-buffer 60.2.0",
  "itertools 0.14.0",
@@ -6329,7 +6330,7 @@ dependencies = [
 [[package]]
 name = "vortex-io"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "async-channel",
  "async-executor",
@@ -6389,7 +6390,7 @@ dependencies = [
 [[package]]
 name = "vortex-ipc"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "bytes",
  "flatbuffers",
@@ -6422,7 +6423,7 @@ dependencies = [
 [[package]]
 name = "vortex-json"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arrow-array 60.1.0",
  "arrow-schema 60.1.0",
@@ -6456,7 +6457,7 @@ dependencies = [
 [[package]]
 name = "vortex-layout"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arcref",
  "arrow-array 60.1.0",
@@ -6550,7 +6551,7 @@ dependencies = [
 [[package]]
 name = "vortex-mask"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "itertools 0.14.0",
  "vortex-buffer 0.1.0",
@@ -6571,7 +6572,7 @@ dependencies = [
 [[package]]
 name = "vortex-metrics"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "parking_lot 0.12.5",
  "sketches-ddsketch",
@@ -6590,7 +6591,7 @@ dependencies = [
 [[package]]
 name = "vortex-onpair"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "num-traits",
  "onpair 0.4.1",
@@ -6622,7 +6623,7 @@ dependencies = [
 [[package]]
 name = "vortex-parquet"
 version = "0.1.0"
-source = "git+https://github.com/spiraldb/vortex-parquet?rev=516d9d12e593962f196a55ccdb59cf93666b8418#516d9d12e593962f196a55ccdb59cf93666b8418"
+source = "git+https://github.com/spiraldb/vortex-parquet?rev=0c4897dd460d76bc04bbc440ed63bc473edd529c#0c4897dd460d76bc04bbc440ed63bc473edd529c"
 dependencies = [
  "arrow-array 58.4.2",
  "arrow-array 60.1.0",
@@ -6643,10 +6644,11 @@ dependencies = [
 [[package]]
 name = "vortex-parquet-variant"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arrow-array 60.1.0",
  "arrow-buffer 60.2.0",
+ "arrow-cast 60.1.0",
  "arrow-schema 60.1.0",
  "chrono",
  "parquet-variant 60.1.0",
@@ -6687,7 +6689,7 @@ dependencies = [
 [[package]]
 name = "vortex-pco"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "pco",
  "prost",
@@ -6716,7 +6718,7 @@ dependencies = [
 [[package]]
 name = "vortex-scan"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "async-lock",
  "async-trait",
@@ -6763,7 +6765,7 @@ dependencies = [
 [[package]]
 name = "vortex-sequence"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "num-traits",
  "prost",
@@ -6798,7 +6800,7 @@ dependencies = [
 [[package]]
 name = "vortex-session"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arc-swap",
  "lasso",
@@ -6823,13 +6825,14 @@ dependencies = [
 [[package]]
 name = "vortex-sparse"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "itertools 0.14.0",
  "num-traits",
  "prost",
  "vortex-array 0.1.0",
  "vortex-buffer 0.1.0",
+ "vortex-compute 0.1.0",
  "vortex-error 0.1.0",
  "vortex-functions",
  "vortex-mask 0.1.0",
@@ -6855,7 +6858,7 @@ dependencies = [
 [[package]]
 name = "vortex-utils"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "dashmap",
  "hashbrown 0.17.1",
@@ -6874,7 +6877,7 @@ dependencies = [
 [[package]]
 name = "vortex-uuid"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "arrow-array 60.1.0",
  "arrow-schema 60.1.0",
@@ -6883,6 +6886,7 @@ dependencies = [
  "vortex-arrow 0.1.0",
  "vortex-buffer 0.1.0",
  "vortex-error 0.1.0",
+ "vortex-expr 0.1.0",
  "vortex-session 0.1.0",
 ]
 
@@ -6905,7 +6909,7 @@ dependencies = [
 [[package]]
 name = "vortex-zigzag"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "num-traits",
  "vortex-array 0.1.0",
@@ -6935,7 +6939,7 @@ dependencies = [
 [[package]]
 name = "vortex-zstd"
 version = "0.1.0"
-source = "git+https://github.com/vortex-data/vortex.git?rev=253e4426ef3f3caaa4952d56af624087168a768a#253e4426ef3f3caaa4952d56af624087168a768a"
+source = "git+https://github.com/vortex-data/vortex.git?rev=7b5dc3a10157aaabdca81fca3db76f9ce8eb3769#7b5dc3a10157aaabdca81fca3db76f9ce8eb3769"
 dependencies = [
  "itertools 0.14.0",
  "num-traits",
