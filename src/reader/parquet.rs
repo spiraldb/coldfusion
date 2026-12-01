@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Query-local Parquet readers over shared, footer-described segments.
+//! Parquet layout readers that share a segment source.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -84,7 +84,7 @@ impl ParquetFile {
                 import_schema(context.arrow_metadata.schema())?,
             )
         } else {
-            // Files without column chunks have no layout-owned footer to reuse.
+            // If the file has no column chunks, the layout has no footer metadata.
             let metadata = file_metadata(&handle).await?;
             let arrow =
                 ArrowReaderMetadata::try_new(metadata.clone(), ArrowReaderOptions::default())
@@ -133,8 +133,8 @@ fn add_range(
 fn import_schema(schema: &ReaderSchema) -> VortexResult<Schema> {
     let mut schema = ReaderFFIArrowSchema::try_from(schema)
         .map_err(|error| vortex_err!("Arrow schema export failed: {error}"))?;
-    // SAFETY: both Arrow versions implement the stable ArrowSchema ABI. This moves
-    // ownership and clears the source's release callback, retaining all field metadata.
+    // SAFETY: The two versions use the ArrowSchema ABI. The import moves ownership
+    // and removes the release callback from the source.
     let schema = unsafe { FFI_ArrowSchema::from_raw((&raw mut schema).cast()) };
     Ok(Schema::try_from(&schema)?)
 }

@@ -523,8 +523,8 @@ async fn parquet_task_count_allows_parallel_partial_aggregation() {
     let partial = display.find("AggregateExec: mode=Partial").unwrap();
     let repartition = display.find("RoundRobinBatch(14)").unwrap();
     assert!(partial < repartition, "{display}");
+    // The 257 rows give 9 row groups with a maximum of 32 rows in each group.
     let scan = source(plan.as_ref()).unwrap();
-    // The fixture writes 257 rows in row groups of 32 rows.
     assert_eq!(scan.properties().output_partitioning().partition_count(), 9);
     assert!(
         scan.data_source()
@@ -1252,7 +1252,6 @@ async fn assert_added_columns_and_empty_snapshots_keep_their_schema(format: Data
         .await
         .unwrap();
     assert_eq!(plan.schema(), provider.schema());
-    // Empty task sets use the scan's existing two-partition cap.
     assert_eq!(plan.output_partitioning().partition_count(), 2);
     assert!(collect(plan, context.task_ctx()).await.unwrap().is_empty());
 }
@@ -1585,13 +1584,13 @@ async fn dynamic_opaque_case_hints_filter_scans_without_consuming_residual() {
             vec![key.clone()],
             predicate(47),
         ));
-        // The public pushdown result remains No: the parent must keep its residual.
+        // The parent must use the residual filter to enforce the predicate.
         let plan = with_dynamic_filter(plan, dynamic.clone(), &context);
         let residual = Arc::new(FilterExec::try_new(dynamic.clone(), plan.clone()).unwrap());
 
         for selected in [47, 97] {
             dynamic.update(predicate(selected)).unwrap();
-            // Check the scan itself before the residual can repair a discarded CASE.
+            // Read the scan output before the residual filter can remove extra rows.
             let scanned = collect(reset_plan_states(plan.clone()).unwrap(), context.task_ctx())
                 .await
                 .unwrap();
@@ -1928,8 +1927,7 @@ async fn native_vortex_scans_preserve_parallel_queries_and_evolution() {
             );
         }
         if query.contains("9223372036854775807") {
-            // The generic bridge evaluates wrapping arithmetic with DF inside
-            // the scan, rather than using Vortex's checked integer operation.
+            // The scan uses a DataFusion callback for wrapping arithmetic.
             assert!(
                 display.lines().any(|line| line.contains("VortexScanSource")
                     && line.contains("wrapped")
@@ -2220,8 +2218,7 @@ async fn native_vortex_limits_keep_parallel_scan_outputs_after_optimization() {
                 source.try_pushdown_sort(&order).unwrap(),
                 SortOrderPushdownResult::Unsupported
             ));
-            // Physical filter rewrites must also retain the wrapper, rather than handing the
-            // optimizer an unguarded official source that can later collapse to one partition.
+            // After a filter rewrite, the wrapper must prevent a scan with one partition.
             let filter: Arc<dyn PhysicalExpr> = Arc::new(BinaryExpr::new(
                 Arc::new(Column::new("id", 0)),
                 Operator::GtEq,
@@ -2304,7 +2301,7 @@ async fn native_vortex_limits_keep_parallel_scan_outputs_after_optimization() {
                     pretty_format_batches(&expected).unwrap().to_string()
                 );
             } else {
-                // An unordered global LIMIT can select any distinct input rows.
+                // Without an ORDER BY clause, LIMIT can give different rows on each execution.
                 let mut ids = actual
                     .iter()
                     .flat_map(|batch| {

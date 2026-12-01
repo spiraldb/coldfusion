@@ -22,7 +22,7 @@ edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/spiraldb/coldfusion"
-description = "Parallel Iceberg table provider for DataFusion with Parquet and Vortex readers"
+description = "Read-only Iceberg table provider for DataFusion, with Parquet and Vortex support"
 keywords = ["iceberg", "datafusion", "parquet", "vortex"]
 categories = ["database"]
 include = [
@@ -58,7 +58,7 @@ vortex-parquet = { git = "https://github.com/spiraldb/vortex-parquet", rev = "0c
 [dev-dependencies]
 arrow-array-iceberg = { package = "arrow-array", version = "59.3.2", features = ["ffi"] }
 parquet-iceberg = { package = "parquet", version = "=59.3.2", default-features = false, features = ["arrow"] }
-# Only the Iceberg writer fixture uses Iceberg main's Vortex session type.
+# The tests use this version for the Vortex session of the Iceberg writer.
 iceberg-vortex = { package = "vortex", version = "=0.93.0", features = ["tokio"] }
 datafusion = { version = "=56.0.0", default-features = false, features = ["sql"] }
 datafusion-functions-nested = "=56.0.0"

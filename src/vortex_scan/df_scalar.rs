@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! A typed DataFusion expression embedded in a Vortex expression tree.
+//! A Vortex scalar function that evaluates a DataFusion expression.
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -57,15 +57,14 @@ pub(super) fn lower(
     let mut output = expr.return_field(schema)?.as_ref().clone();
     let nullable = output.is_nullable() || expr.nullable(schema)?;
     output = output.with_nullable(nullable);
-    // Arrow permits decimal arithmetic coefficients outside its declared precision;
-    // Vortex's decimal representation does not. Keep such output in DataFusion.
-    // Decimal intermediates inside a Boolean/string/etc. callback remain supported.
+    // Arrow arithmetic can give decimal coefficients with more digits than the declared precision.
+    // All coefficients in a Vortex result must be in range.
     if contains_decimal(output.data_type()) {
         return Ok(None);
     }
     let output = Arc::new(output);
     let Ok(dtype) = session.arrow().from_arrow_field(&output) else {
-        return Ok(None); // A valid Arrow result need not have a Vortex representation.
+        return Ok(None);
     };
     let mut extraction = Extraction {
         convert,
@@ -182,12 +181,12 @@ where F: FnMut(&Arc<dyn PhysicalExpr>) -> Result<Option<Expression>>
         if expr.is::<Literal>() {
             return Ok(expr.clone());
         }
-        // Once a Hint region may fail, keep its descendants in the same callback
-        // instead of repeatedly proving overlapping suffixes of that region.
+        // If a hint expression can give an error, keep its subtree in one callback.
+        // This prevents repeated tests for errors in the same nodes.
         let allow_native = allow_native
             && (self.mode == Mode::Exact || !child || properties::infallible(expr, self.schema));
-        // Preserve Scalar versus Array arguments: DF's scalar arithmetic can check
-        // overflow where its array arithmetic wraps. Unknown result shapes stay in DF.
+        // DataFusion can give an overflow error for a scalar where an array wraps.
+        // Keep arguments in the callback unless they have a known array result.
         if child
             && allow_native
             && properties::array_valued(expr)
@@ -230,7 +229,6 @@ struct Options {
     input_dtypes: Vec<DType>,
     infallible: bool,
     mode: Mode,
-    // Dynamic snapshots construct fresh options, so a new generation starts sampling again.
     all_true_batches: Option<Arc<AtomicU8>>,
 }
 impl PartialEq for Options {

@@ -140,7 +140,7 @@ fn convert(expr: &Expr, schema: &Schema, partial_conjunction: bool) -> Option<Pr
             )?),
         ),
         Expr::BinaryExpr(binary) => comparison(&binary.left, binary.op, &binary.right, schema),
-        // Dropping a conjunct below NOT can discard rows that satisfy the original filter.
+        // Removal of an AND operand below NOT can cause the filter to remove too many rows.
         Expr::Not(inner) => Some(!convert(inner, schema, false)?),
         Expr::Column(_) => Some(reference(expr, schema)?.equal_to(Datum::bool(true))),
         Expr::IsNull(inner) => Some(reference(inner, schema)?.is_null()),
@@ -198,8 +198,8 @@ fn reference(expr: &Expr, schema: &Schema) -> Option<Reference> {
                 .fields()
                 .iter()
                 .find(|field| field.name == column.name)?;
-            // Physical predicates run before defaults and nested reconstruction. Iceberg's
-            // NaN bounds also differ from DataFusion's total-order floating comparisons.
+            // Iceberg uses the file values before the reader supplies defaults or builds
+            // nested values. Iceberg and DataFusion use different comparisons for NaN.
             if !matches!(field.field_type.as_ref(), Type::Primitive(primitive)
                 if !matches!(primitive, PrimitiveType::Float | PrimitiveType::Double))
                 || field.initial_default.is_some()

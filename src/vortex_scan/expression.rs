@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright the Vortex contributors
 
-//! Recursive scan conversion using Vortex's native rules and DataFusion callbacks.
+//! Recursive conversion from DataFusion expressions to Vortex expressions.
 
 use std::sync::Arc;
 
@@ -67,7 +67,7 @@ impl<'a> Converter<'a> {
                     field.name()
                 ));
             }
-            // Native expressions and callbacks both address Vortex fields by name.
+            // Vortex expressions and callbacks use field names as identifiers.
             if schema.index_of(field.name()).ok() != Some(column.index()) {
                 return Ok(None);
             }
@@ -86,8 +86,8 @@ impl<'a> Converter<'a> {
         let Some(converted) = self.convert_node(expr, &ctx, None)? else {
             return Ok(None);
         };
-        // Formatting a large join membership predicate in return_field can dominate its
-        // conversion. Boolean results have no extension metadata to resolve.
+        // The default `return_field` formats the expression to get the field name.
+        // For a Boolean result, the type and nullability are sufficient.
         let expected = if expr.data_type(schema)? == DataType::Boolean {
             DType::Bool(expr.nullable(schema)?.into())
         } else {
@@ -112,8 +112,8 @@ impl<'a> Converter<'a> {
             .downcast_ref::<BinaryExpr>()
             .is_some_and(|binary| matches!(binary.op(), Operator::And | Operator::Or));
         let advisory_children = monotone && self.mode == Mode::Hint;
-        // DataFusion can skip the RHS of AND/OR. For exact conversion, prove the whole
-        // Boolean region once before asking the native converter to recurse into it.
+        // DataFusion can skip the right operand of AND or OR.
+        // Exact conversion does one infallibility test of the full Boolean expression.
         let short_circuit_safe = !monotone
             || advisory_children
             || self.infallible_region
@@ -130,7 +130,7 @@ impl<'a> Converter<'a> {
             };
             let native = default_convert_recursive(expr, ctx, type_hint, |child, ctx, hint| {
                 let converted = child_converter.convert_node(child, ctx, hint)?;
-                // Replacing an unsupported operand with true can only retain extra rows.
+                // A `true` operand for an unsupported hint can only add rows to the result.
                 Ok(converted.or_else(|| advisory_children.then(|| lit(true))))
             })?;
             if let Some(native) = native
@@ -140,7 +140,7 @@ impl<'a> Converter<'a> {
             }
         }
 
-        // DF callbacks evaluate batches and cannot read a Vortex lambda's parameters.
+        // A DataFusion callback reads a batch. It cannot read the parameters of a Vortex lambda.
         if !self.fallback || ctx.scope.is_some() {
             return Ok(None);
         }

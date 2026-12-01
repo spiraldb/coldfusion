@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Parallel Parquet and Vortex scans of Iceberg snapshots in DataFusion.
+//! A Vortex data source for the files of an Iceberg snapshot.
 
 mod deletes;
 mod files;
@@ -79,7 +79,7 @@ struct PreparedTask {
     selection: Selection,
 }
 impl IcebergSource {
-    /// Counts planned layout tasks without reading data pages.
+    /// Gets the number of layout tasks from the split boundaries.
     pub(crate) fn scan_partition_count(&self) -> Result<usize> {
         self.tasks.iter().try_fold(0usize, |count, task| {
             let splits = ScanBuilder::new(task.session.clone(), task.file.reader.clone())
@@ -90,8 +90,9 @@ impl IcebergSource {
         })
     }
 
-    /// Static filters must be safe on rows later removed by deletes; the scan
-    /// converter establishes this before passing predicates to the layouts.
+    /// Prepares the files and their delete selections for the scan.
+    ///
+    /// If a file has deletes, a static filter must be infallible for all rows in that file.
     pub(crate) async fn prepare(
         cache: &FileCache,
         schema: SchemaRef,

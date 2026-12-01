@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Compare two complete, validated SF10 TPC-H benchmark result files."""
+"""Compare TPC-H results at scale factor 10.
+
+Use files with a positive time and an exact answer match for all 22 queries.
+"""
 
 import argparse
 import json

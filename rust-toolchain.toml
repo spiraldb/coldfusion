@@ -15,7 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# Match the compiler used by the pinned Vortex revision.
+# This is the compiler version for the Vortex revision in Cargo.toml.
 [toolchain]
 channel = "1.100.0"
 components = ["rustfmt", "clippy"]

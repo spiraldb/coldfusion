@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Test-fixture transport into Iceberg's Arrow 59 writers.
+//! Batch conversion for the Arrow 59 writers in Iceberg tests.
 
 use std::error::Error;
 use std::sync::Arc;
@@ -35,15 +35,15 @@ pub(super) fn batch_for_iceberg(
     let mut columns = Vec::with_capacity(batch.num_columns());
     for array in batch.columns() {
         let (mut array, mut schema) = to_ffi(&array.to_data())?;
-        // SAFETY: the matching exports implement the stable Arrow C Data ABI.
-        // Each from_raw transfers ownership and clears the old release callback.
+        // SAFETY: The two versions use the Arrow C Data ABI. Each import moves ownership
+        // and removes the release callback from the source.
         let (array, schema) = unsafe {
             (
                 FFI_ArrowArray::from_raw((&raw mut array).cast()),
                 FFI_ArrowSchema::from_raw((&raw mut schema).cast()),
             )
         };
-        // SAFETY: the array and schema came from the same valid Arrow array.
+        // SAFETY: The array and schema come from the same Arrow array.
         columns.push(make_array(unsafe { from_ffi(array, &schema) }?));
     }
     Ok(IcebergRecordBatch::try_new_with_options(
