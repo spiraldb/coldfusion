@@ -47,7 +47,7 @@ pub(crate) async fn scan(
     provider: &IcebergTableProvider,
     tasks: &[FileScanTask],
     filters: &[Expr],
-    projection: Option<&Vec<usize>>,
+    projection: Option<&[usize]>,
     state: &dyn Session,
 ) -> Result<Arc<dyn ExecutionPlan>> {
     let table = &provider.table;
@@ -80,16 +80,9 @@ pub(crate) async fn scan(
         .map_err(external)?;
     let session = cache.session().clone();
     let converter = ScanExpressionConverter::new(session.clone());
-    // Parquet accepts native bounds and direct membership hints without routing
-    // opaque CASE expressions through Arrow. Static filters and projections use the full converter.
     let parquet_only = tasks
         .iter()
         .all(|task| task.data_file_format() == DataFileFormat::Parquet);
-    let converter = if parquet_only {
-        converter.with_native_or_membership_dynamic_hints()
-    } else {
-        converter
-    };
     let filter_converter: Arc<dyn ExpressionConverter> =
         if tasks.iter().any(|task| !task.deletes().is_empty()) {
             Arc::new(DeleteSafeConverter(converter.clone()))
@@ -130,7 +123,7 @@ pub(crate) async fn scan(
         .map(|count| count.max(2));
     let source = VortexDataSource::builder(Arc::new(source), session.clone())
         .with_arrow_schema(schema)
-        .with_some_projection(projection.cloned())
+        .with_some_projection(projection.map(|indices| indices.to_vec()))
         .with_expression_converter(filter_converter)
         .build()
         .await

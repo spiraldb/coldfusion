@@ -37,7 +37,7 @@ mod tests {
     use vortex::VortexSessionDefault;
     use vortex::array::VortexSessionExecute;
     use vortex::arrow::{ArrowSessionExt, ExecuteArrowExt};
-    use vortex::expr::Expression;
+    use vortex::expr::{ArrayExprExt, Expression};
     use vortex::session::VortexSession;
     use vortex_datafusion::convert::ExpressionConverter;
 
@@ -57,12 +57,17 @@ mod tests {
         create_hashes(&[values], state.random_state(), &mut hashes).unwrap();
         let mut map = JoinHashMapU32::with_capacity(hashes.len());
         map.update_from_iter(Box::new(hashes.iter().enumerate()), 0);
-        Arc::new(HashTableLookupExpr::new(
-            vec![Arc::new(Column::new("id", column))],
-            state,
-            Arc::new(Map::HashMap(Box::new(map))),
-            "test_lookup".into(),
-        ))
+        Arc::new(
+            HashTableLookupExpr::new(
+                vec![Arc::new(Column::new("id", column))],
+                state,
+                None,
+                vec![Some(Arc::new(Map::HashMap(Box::new(map))))],
+                "test_lookup".into(),
+                None,
+            )
+            .unwrap(),
+        )
     }
 
     fn input() -> RecordBatch {
@@ -292,12 +297,17 @@ mod tests {
         .unwrap();
         let mut map = JoinHashMapU32::with_capacity(1);
         map.update_from_iter(Box::new(hashes.iter().enumerate()), 0);
-        let expression: Arc<dyn PhysicalExpr> = Arc::new(HashTableLookupExpr::new(
-            vec![Arc::new(Column::new("a", 0)), Arc::new(Column::new("b", 1))],
-            state,
-            Arc::new(Map::HashMap(Box::new(map))),
-            "composite".into(),
-        ));
+        let expression: Arc<dyn PhysicalExpr> = Arc::new(
+            HashTableLookupExpr::new(
+                vec![Arc::new(Column::new("a", 0)), Arc::new(Column::new("b", 1))],
+                state,
+                None,
+                vec![Some(Arc::new(Map::HashMap(Box::new(map))))],
+                "composite".into(),
+                None,
+            )
+            .unwrap(),
+        );
         let converted = try_convert(&expression, &batch.schema()).unwrap().unwrap();
         let actual = evaluate(&converted, &batch);
         assert_eq!(
@@ -377,7 +387,7 @@ mod tests {
     #[test]
     fn native_not_wraps_df_membership() {
         use datafusion::physical_expr::expressions::NotExpr;
-        use vortex::scalar_fn::fns::not::Not;
+        use vortex::scalar_fn::builtin::not::Not;
 
         let batch = input();
         let expression: Arc<dyn PhysicalExpr> =
@@ -397,7 +407,7 @@ mod tests {
 
     #[test]
     fn native_comparison_wraps_df_integer_arithmetic() {
-        use vortex::scalar_fn::fns::binary::Binary;
+        use vortex::scalar_fn::builtin::compare::Compare;
 
         let batch = input();
         let sum = binary(
@@ -407,7 +417,7 @@ mod tests {
         );
         let expression = binary(sum, Operator::Lt, integer(0));
         let converted = try_convert(&expression, &batch.schema()).unwrap().unwrap();
-        assert!(converted.is::<Binary>());
+        assert!(converted.is::<Compare>());
         assert_eq!(
             evaluate(&converted, &batch).to_data(),
             expression
@@ -421,7 +431,7 @@ mod tests {
 
     #[test]
     fn native_searched_case_keeps_df_errors_in_selected_branches() {
-        use vortex::scalar_fn::fns::case_when::CaseWhen;
+        use vortex::functions::case_when::CaseWhen;
 
         let batch = input();
         let id: Arc<dyn PhysicalExpr> = Arc::new(Column::new("id", 1));
@@ -757,77 +767,6 @@ mod tests {
         }
     }
     #[test]
-    fn restricted_dynamic_hints_keep_membership_across_updates() {
-        let batch = input();
-        let dynamic = Arc::new(DynamicFilterPhysicalExpr::new(
-            vec![Arc::new(Column::new("id", 1))],
-            lookup(vec![Some(2)], 1, 17),
-        ));
-        let expr: Arc<dyn PhysicalExpr> = dynamic.clone();
-        let converted = ScanExpressionConverter::new(VortexSession::default())
-            .with_native_or_membership_dynamic_hints()
-            .try_convert_dynamic(&expr, &batch.schema())
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            &evaluate(&converted, &batch),
-            &(Arc::new(BooleanArray::from(vec![
-                false, true, false, false, false, false
-            ])) as ArrowArrayRef)
-        );
-        dynamic.update(lookup(vec![Some(5)], 1, 17)).unwrap();
-        assert_eq!(
-            &evaluate(&converted, &batch),
-            &(Arc::new(BooleanArray::from(vec![
-                false, false, false, false, false, true
-            ])) as ArrowArrayRef)
-        );
-    }
-
-    #[test]
-    fn restricted_dynamic_hints_keep_bounds_beside_opaque_case() {
-        let batch = input();
-        let bounds = binary(
-            binary(Arc::new(Column::new("id", 1)), Operator::GtEq, integer(3)),
-            Operator::And,
-            binary(Arc::new(Column::new("id", 1)), Operator::LtEq, integer(4)),
-        );
-        let case: Arc<dyn PhysicalExpr> = Arc::new(
-            CaseExpr::try_new(
-                Some(Arc::new(Column::new("id", 1))),
-                vec![(integer(3), lookup(vec![Some(3)], 1, 17))],
-                Some(Arc::new(Literal::new(ScalarValue::Boolean(Some(false))))),
-            )
-            .unwrap(),
-        );
-        let dynamic: Arc<dyn PhysicalExpr> = Arc::new(DynamicFilterPhysicalExpr::new(
-            vec![Arc::new(Column::new("id", 1))],
-            binary(bounds.clone(), Operator::And, case.clone()),
-        ));
-        let converter = ScanExpressionConverter::new(VortexSession::default())
-            .with_native_or_membership_dynamic_hints();
-        let converted = converter
-            .try_convert_dynamic(&dynamic, &batch.schema())
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            &evaluate(&converted, &batch),
-            &bounds
-                .evaluate(&batch)
-                .unwrap()
-                .into_array_of_size(batch.num_rows())
-                .unwrap()
-        );
-        // The same CASE remains available for exact filters and projections.
-        assert!(
-            converter
-                .try_convert(&case, &batch.schema())
-                .unwrap()
-                .is_some()
-        );
-    }
-
-    #[test]
     fn unselective_advisory_membership_resumes_after_a_dynamic_update() {
         let batch = input();
         let all = lookup(
@@ -879,11 +818,14 @@ mod tests {
     }
 
     #[test]
-    fn unrepresentable_results_stay_in_datafusion() {
+    fn native_duration_and_unrepresentable_results() {
         let batch = input();
         let duration: Arc<dyn PhysicalExpr> =
             Arc::new(Literal::new(ScalarValue::DurationNanosecond(Some(1))));
-        assert!(try_convert(&duration, &batch.schema()).unwrap().is_none());
+        assert!(try_convert(&duration, &batch.schema()).unwrap().is_some());
+        let interval: Arc<dyn PhysicalExpr> =
+            Arc::new(Literal::new(ScalarValue::IntervalYearMonth(Some(1))));
+        assert!(try_convert(&interval, &batch.schema()).unwrap().is_none());
         let schema = datafusion::arrow::datatypes::Schema::new(vec![Field::new(
             "decimal",
             DataType::Decimal128(38, 0),

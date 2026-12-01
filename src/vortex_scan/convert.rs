@@ -37,21 +37,10 @@ use super::expression::Converter;
 #[derive(Clone)]
 pub(super) struct ScanExpressionConverter {
     pub(super) session: VortexSession,
-    native_or_membership_dynamic_hints: bool,
 }
 impl ScanExpressionConverter {
     pub(super) fn new(session: VortexSession) -> Self {
-        Self {
-            session,
-            native_or_membership_dynamic_hints: false,
-        }
-    }
-    pub(super) fn with_native_or_membership_dynamic_hints(mut self) -> Self {
-        self.native_or_membership_dynamic_hints = true;
-        self
-    }
-    pub(super) fn restricts_dynamic_hints(&self) -> bool {
-        self.native_or_membership_dynamic_hints
+        Self { session }
     }
     #[cfg(test)]
     pub(super) fn native(
@@ -59,7 +48,7 @@ impl ScanExpressionConverter {
         expr: &Arc<dyn PhysicalExpr>,
         schema: &Schema,
     ) -> Result<Option<Expression>> {
-        Converter::new(self, Mode::Exact)
+        Converter::new(&self.session, Mode::Exact)
             .without_fallback()
             .try_convert(expr, schema)
     }
@@ -83,7 +72,7 @@ impl ScanExpressionConverter {
         if mode == Mode::Hint && expr.data_type(schema)? != DataType::Boolean {
             return Ok(None);
         }
-        Converter::new(self, mode).try_convert(expr, schema)
+        Converter::new(&self.session, mode).try_convert(expr, schema)
     }
 }
 impl ExpressionConverter for ScanExpressionConverter {
@@ -140,7 +129,7 @@ fn contains_async(expr: &Arc<dyn PhysicalExpr>) -> bool {
 }
 
 pub(super) fn compatible(expr: &Arc<dyn PhysicalExpr>, schema: &Schema) -> Result<bool> {
-    // Vortex distinguishes signed zeros in comparisons; DataFusion considers them equal.
+    // Preserve DataFusion's float comparison and membership behavior in the callback.
     if let Some(binary) = expr.downcast_ref::<BinaryExpr>()
         && matches!(
             binary.op(),
@@ -197,8 +186,6 @@ pub(super) fn compatible(expr: &Arc<dyn PhysicalExpr>, schema: &Schema) -> Resul
     {
         return Ok(false);
     }
-    // Cast compatibility belongs to the copied Vortex converter, including supported
-    // lossy conversions. Keep no second cast allowlist here.
     Ok(true)
 }
 
@@ -241,8 +228,20 @@ mod tests {
     use datafusion::common::ScalarValue;
     use datafusion::physical_expr::expressions::{CastExpr, Column, Literal};
     use vortex::VortexSessionDefault;
+    use vortex::expr::ArrayExprExt;
 
     use super::*;
+
+    #[test]
+    fn ambiguous_input_column_stays_in_datafusion() {
+        let schema = Schema::new(vec![
+            Field::new("value", DataType::Int32, false),
+            Field::new("value", DataType::Int32, false),
+        ]);
+        let second: Arc<dyn PhysicalExpr> = Arc::new(Column::new("value", 1));
+        let converter = ScanExpressionConverter::new(VortexSession::default());
+        assert!(converter.try_convert(&second, &schema).unwrap().is_none());
+    }
 
     #[test]
     fn native_numeric_casts_match_datafusion_at_boundaries() {
@@ -330,8 +329,7 @@ mod tests {
                 .unwrap();
             assert_eq!(&actual, &expected, "{cast}");
         }
-        // Native support follows the copied Vortex converter, which
-        // still declines casts that need different failure or decimal semantics.
+        // Vortex still declines casts that need different failure or decimal semantics.
         let signed = Arc::new(Column::new("signed", 0));
         let narrowing: Arc<dyn PhysicalExpr> =
             Arc::new(CastExpr::new(signed, DataType::Int8, None));

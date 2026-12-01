@@ -19,7 +19,7 @@
 name = "coldfusion"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/spiraldb/coldfusion"
 description = "Parallel Iceberg table provider for DataFusion with Parquet and Vortex readers"
@@ -38,27 +38,30 @@ include = [
 ]
 
 [dependencies]
-arrow-row = "59.3.2"
-arrow-schema = "59.3.2"
+arrow-row = "60.1.0"
+arrow-schema = "=60.1.0"
+arrow-schema-iceberg = { package = "arrow-schema", version = "59.3.2", features = ["ffi"] }
+arrow-schema-reader = { package = "arrow-schema", version = "58.4", features = ["ffi"] }
 async-trait = "0.1.89"
-datafusion = { version = "=55.2.0", default-features = false, features = ["parquet"] }
-datafusion-functions-nested = "=55.2.0"
+datafusion = { version = "=56.0.0", default-features = false, features = ["parquet"] }
 futures = "0.3"
 iceberg = { git = "https://github.com/spiraldb/iceberg-rust", rev = "a24f97231aa263bcc8f62b3ee07b32a1055cbabb", default-features = false }
-itertools = "0.14"
 moka = { version = "0.12", features = ["future"] }
-parquet = "=59.3.2"
+parquet = "=60.1.0"
+parquet-reader = { package = "parquet", version = "=58.4.2", default-features = false, features = ["arrow"] }
 serde_json = "1"
 tokio = { version = "1.47", default-features = false, features = ["rt-multi-thread", "sync"] }
-tracing = "0.1"
-vortex = { git = "https://github.com/vortex-data/vortex.git", rev = "32f0a47ab62157a635203b5e885740295ff86c6a", features = ["tokio"] }
-vortex-datafusion = { git = "https://github.com/vortex-data/vortex.git", rev = "32f0a47ab62157a635203b5e885740295ff86c6a", default-features = false }
-vortex-parquet = { git = "https://github.com/spiraldb/vortex-parquet", rev = "b8189efb125fc6b60fa767265cc41d7ef91233e9" }
+vortex = { git = "https://github.com/vortex-data/vortex.git", rev = "7b5dc3a10157aaabdca81fca3db76f9ce8eb3769", features = ["tokio"] }
+vortex-datafusion = { git = "https://github.com/vortex-data/vortex.git", rev = "7b5dc3a10157aaabdca81fca3db76f9ce8eb3769", default-features = false }
+vortex-parquet = { git = "https://github.com/spiraldb/vortex-parquet", rev = "0c4897dd460d76bc04bbc440ed63bc473edd529c" }
 
 [dev-dependencies]
+arrow-array-iceberg = { package = "arrow-array", version = "59.3.2", features = ["ffi"] }
+parquet-iceberg = { package = "parquet", version = "=59.3.2", default-features = false, features = ["arrow"] }
 # Only the Iceberg writer fixture uses Iceberg main's Vortex session type.
 iceberg-vortex = { package = "vortex", version = "=0.93.0", features = ["tokio"] }
-datafusion = { version = "=55.2.0", default-features = false, features = ["sql"] }
+datafusion = { version = "=56.0.0", default-features = false, features = ["sql"] }
+datafusion-functions-nested = "=56.0.0"
 tempfile = "3.18"
 tokio = { version = "1.47", default-features = false, features = ["macros"] }
 

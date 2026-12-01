@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use arrow::{arrow_schema_to_schema_auto_assign_ids, schema_to_arrow_schema};
 use coldfusion::{IcebergTableProvider, iceberg};
 use datafusion::arrow::array::{
     ArrayRef, BinaryViewArray, BooleanArray, Float64Array, Int32Array, Int64Array,
@@ -34,7 +35,7 @@ use datafusion::datasource::MemTable;
 use datafusion::logical_expr::Operator;
 use datafusion::physical_expr::PhysicalExpr;
 use datafusion::physical_expr::expressions::{
-    BinaryExpr, Column, DynamicFilterPhysicalExpr, Literal as PhysicalLiteral,
+    BinaryExpr, CaseExpr, Column, DynamicFilterPhysicalExpr, Literal as PhysicalLiteral,
 };
 use datafusion::physical_plan::filter_pushdown::{
     ChildFilterPushdownResult, ChildPushdownResult, FilterPushdownPhase, PushedDown,
@@ -46,7 +47,11 @@ use datafusion::physical_plan::{
 use datafusion::prelude::{SessionConfig, SessionContext, col, lit};
 use datafusion::scalar::ScalarValue;
 use futures::{StreamExt, TryStreamExt};
-use iceberg::arrow::{arrow_schema_to_schema_auto_assign_ids, schema_to_arrow_schema};
+
+#[path = "../src/arrow.rs"]
+mod arrow;
+#[path = "support/arrow.rs"]
+mod iceberg_arrow;
 use iceberg::io::LocalFsStorageFactory;
 use iceberg::memory::{MEMORY_CATALOG_WAREHOUSE, MemoryCatalogBuilder};
 use iceberg::metadata_columns::{
@@ -64,12 +69,15 @@ use iceberg::writer::file_writer::{
     FileWriter, FileWriterBuilder, ParquetWriterBuilder, VortexWriterBuilder,
 };
 use iceberg::{Catalog, CatalogBuilder, MemoryCatalog, NamespaceIdent, Runtime, TableCreation};
+use iceberg_arrow::batch_for_iceberg;
 use iceberg_vortex::VortexSessionDefault as _;
 use iceberg_vortex::session::VortexSession as IcebergVortexSession;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::arrow::{ArrowWriter, PARQUET_FIELD_ID_META_KEY};
-use parquet::basic::Compression;
-use parquet::file::properties::{EnabledStatistics, WriterProperties};
+use parquet_iceberg::basic::Compression as IcebergCompression;
+use parquet_iceberg::file::properties::{
+    EnabledStatistics as IcebergEnabledStatistics, WriterProperties as IcebergWriterProperties,
+};
 use tempfile::TempDir;
 
 const ROWS: i64 = 257;
@@ -231,10 +239,11 @@ impl Fixture {
     async fn write_batch(&mut self, path: &str, format: DataFileFormat, batch: &RecordBatch) {
         let output = self.table.file_io().new_output(path).unwrap();
         let schema = self.table.metadata().current_schema().clone();
+        let iceberg_batch = batch_for_iceberg(batch).unwrap();
         let files = match format {
             DataFileFormat::Parquet => {
                 let mut writer = ParquetWriterBuilder::new(
-                    WriterProperties::builder()
+                    IcebergWriterProperties::builder()
                         .set_max_row_group_row_count(Some(32))
                         .build(),
                     schema,
@@ -242,7 +251,7 @@ impl Fixture {
                 .build(output)
                 .await
                 .unwrap();
-                writer.write(batch).await.unwrap();
+                writer.write(&iceberg_batch).await.unwrap();
                 writer.close().await.unwrap()
             }
             DataFileFormat::Vortex => {
@@ -250,7 +259,7 @@ impl Fixture {
                     .build(output)
                     .await
                     .unwrap();
-                writer.write(batch).await.unwrap();
+                writer.write(&iceberg_batch).await.unwrap();
                 writer.close().await.unwrap()
             }
             _ => unreachable!(),
@@ -671,17 +680,17 @@ async fn parquet_page_indexes_preserve_unprojected_filters_and_deletes() {
         ));
         columns[1] = Arc::new(StringArray::from_iter_values((0..TOTAL_ROWS).map(label)));
         let batch = RecordBatch::try_new(fixture.batch.schema(), columns).unwrap();
-        let properties = WriterProperties::builder()
-            .set_compression(Compression::UNCOMPRESSED)
+        let properties = IcebergWriterProperties::builder()
+            .set_compression(IcebergCompression::UNCOMPRESSED)
             .set_dictionary_enabled(false)
             .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
             .set_data_page_row_count_limit(128)
             .set_data_page_size_limit(4096)
             .set_write_batch_size(128)
             .set_statistics_enabled(if write_indexes {
-                EnabledStatistics::Page
+                IcebergEnabledStatistics::Page
             } else {
-                EnabledStatistics::Chunk
+                IcebergEnabledStatistics::Chunk
             })
             .set_offset_index_disabled(!write_indexes)
             .build();
@@ -698,7 +707,10 @@ async fn parquet_page_indexes_preserve_unprojected_filters_and_deletes() {
         )
         .await
         .unwrap();
-        writer.write(&batch).await.unwrap();
+        writer
+            .write(&batch_for_iceberg(&batch).unwrap())
+            .await
+            .unwrap();
         let files = writer
             .close()
             .await
@@ -757,13 +769,14 @@ async fn parquet_page_indexes_preserve_unprojected_filters_and_deletes() {
         let plan = provider
             .scan(
                 &context.state(),
-                Some(&vec![1]),
+                Some(&[1]),
                 &[col("id").gt_eq(lit(28_i64)).and(col("id").lt(lit(37_i64)))],
                 None,
             )
             .await
             .unwrap();
-        assert_eq!(plan.output_partitioning().partition_count(), 4);
+        assert_eq!(reader.metadata().num_row_groups(), 2);
+        assert_eq!(plan.output_partitioning().partition_count(), 2);
         let batches = collect(plan, context.task_ctx()).await.unwrap();
         let mut labels = batches
             .iter()
@@ -812,9 +825,9 @@ async fn multiple_files_distribute_rows_across_independent_consumers() {
             ))
             .unwrap();
         let mut writer = ParquetWriterBuilder::new(
-            WriterProperties::builder()
-                .set_compression(Compression::UNCOMPRESSED)
-                .set_statistics_enabled(EnabledStatistics::None)
+            IcebergWriterProperties::builder()
+                .set_compression(IcebergCompression::UNCOMPRESSED)
+                .set_statistics_enabled(IcebergEnabledStatistics::None)
                 .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
                 .build(),
             fixture.table.metadata().current_schema().clone(),
@@ -822,7 +835,10 @@ async fn multiple_files_distribute_rows_across_independent_consumers() {
         .build(output)
         .await
         .unwrap();
-        writer.write(&batch).await.unwrap();
+        writer
+            .write(&batch_for_iceberg(&batch).unwrap())
+            .await
+            .unwrap();
         files.extend(writer.close().await.unwrap().into_iter().map(|mut file| {
             file.content(DataContentType::Data)
                 .partition(Struct::empty())
@@ -1236,7 +1252,8 @@ async fn assert_added_columns_and_empty_snapshots_keep_their_schema(format: Data
         .await
         .unwrap();
     assert_eq!(plan.schema(), provider.schema());
-    assert_eq!(plan.output_partitioning().partition_count(), 4);
+    // Empty task sets use the scan's existing two-partition cap.
+    assert_eq!(plan.output_partitioning().partition_count(), 2);
     assert!(collect(plan, context.task_ctx()).await.unwrap().is_empty());
 }
 
@@ -1250,7 +1267,7 @@ async fn footer_bounds_reach_projected_provider_statistics() {
     let context = fixture.context();
     let provider = IcebergTableProvider::try_new(fixture.table).unwrap();
     let plan = provider
-        .scan(&context.state(), Some(&vec![1, 0]), &[], None)
+        .scan(&context.state(), Some(&[1, 0]), &[], None)
         .await
         .unwrap();
     let statistics = plan
@@ -1457,6 +1474,139 @@ async fn dynamic_filters_remain_live_after_projection_and_field_rename() {
     assert_eq!(keys, (200..255).collect::<Vec<_>>());
 }
 
+fn membership(keys: &[i64], key: Arc<dyn PhysicalExpr>) -> Arc<dyn PhysicalExpr> {
+    use datafusion::common::hash_utils::create_hashes;
+    use datafusion::physical_plan::joins::join_hash_map::JoinHashMapU32;
+    use datafusion::physical_plan::joins::utils::JoinHashMapType;
+    use datafusion::physical_plan::joins::{HashTableLookupExpr, Map, SeededRandomState};
+
+    let state = SeededRandomState::with_seed(17);
+    let values: ArrayRef = Arc::new(Int64Array::from_iter_values(keys.iter().copied()));
+    let mut hashes = vec![0; keys.len()];
+    create_hashes(&[values], state.random_state(), &mut hashes).unwrap();
+    let mut map = JoinHashMapU32::with_capacity(hashes.len());
+    map.update_from_iter(Box::new(hashes.iter().enumerate()), 0);
+    Arc::new(
+        HashTableLookupExpr::new(
+            vec![key],
+            state,
+            None,
+            vec![Some(Arc::new(Map::HashMap(Box::new(map))))],
+            "provider_membership".into(),
+            None,
+        )
+        .unwrap(),
+    )
+}
+
+fn projected_ids(batches: &[RecordBatch]) -> Vec<i64> {
+    let mut ids = batches
+        .iter()
+        .flat_map(|batch| {
+            batch
+                .column(1)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap()
+                .values()
+                .to_vec()
+        })
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    ids
+}
+
+#[tokio::test]
+async fn dynamic_membership_hints_follow_updates_in_both_formats() {
+    use datafusion::physical_plan::execution_plan::reset_plan_states;
+
+    for format in [DataFileFormat::Parquet, DataFileFormat::Vortex] {
+        let fixture = Fixture::new_with_format(true, format).await;
+        let context = fixture.context();
+        let provider = IcebergTableProvider::try_new(fixture.table).unwrap();
+        let plan = provider
+            .scan(&context.state(), Some(&[1, 0]), &[], None)
+            .await
+            .unwrap();
+        let key: Arc<dyn PhysicalExpr> = Arc::new(Column::new("id", 1));
+        let dynamic = Arc::new(DynamicFilterPhysicalExpr::new(
+            vec![key.clone()],
+            membership(&[2, 5], key.clone()),
+        ));
+        let plan = with_dynamic_filter(plan, dynamic.clone(), &context);
+
+        let first = collect(plan.clone(), context.task_ctx()).await.unwrap();
+        assert_eq!(projected_ids(&first), vec![2, 5], "{format:?}");
+        dynamic.update(membership(&[97, 205], key)).unwrap();
+        let second = collect(reset_plan_states(plan).unwrap(), context.task_ctx())
+            .await
+            .unwrap();
+        assert_eq!(projected_ids(&second), vec![97, 205], "{format:?}");
+    }
+}
+
+#[tokio::test]
+async fn dynamic_opaque_case_hints_filter_scans_without_consuming_residual() {
+    use datafusion::physical_plan::execution_plan::reset_plan_states;
+    use datafusion::physical_plan::filter::FilterExec;
+
+    for format in [DataFileFormat::Parquet, DataFileFormat::Vortex] {
+        let fixture = Fixture::new_with_format(true, format).await;
+        let context = fixture.context();
+        let provider = IcebergTableProvider::try_new(fixture.table).unwrap();
+        let plan = provider
+            .scan(&context.state(), Some(&[1, 0]), &[], None)
+            .await
+            .unwrap();
+        let key: Arc<dyn PhysicalExpr> = Arc::new(Column::new("id", 1));
+        let predicate = |selected| {
+            let integer = |value| {
+                Arc::new(PhysicalLiteral::new(ScalarValue::Int64(Some(value))))
+                    as Arc<dyn PhysicalExpr>
+            };
+            let bounds = Arc::new(BinaryExpr::new(
+                Arc::new(BinaryExpr::new(key.clone(), Operator::GtEq, integer(40))),
+                Operator::And,
+                Arc::new(BinaryExpr::new(key.clone(), Operator::LtEq, integer(100))),
+            ));
+            let case = Arc::new(
+                CaseExpr::try_new(
+                    Some(key.clone()),
+                    vec![(integer(selected), membership(&[selected], key.clone()))],
+                    Some(Arc::new(PhysicalLiteral::new(ScalarValue::Boolean(Some(
+                        false,
+                    ))))),
+                )
+                .unwrap(),
+            );
+            Arc::new(BinaryExpr::new(bounds, Operator::And, case)) as Arc<dyn PhysicalExpr>
+        };
+        let dynamic = Arc::new(DynamicFilterPhysicalExpr::new(
+            vec![key.clone()],
+            predicate(47),
+        ));
+        // The public pushdown result remains No: the parent must keep its residual.
+        let plan = with_dynamic_filter(plan, dynamic.clone(), &context);
+        let residual = Arc::new(FilterExec::try_new(dynamic.clone(), plan.clone()).unwrap());
+
+        for selected in [47, 97] {
+            dynamic.update(predicate(selected)).unwrap();
+            // Check the scan itself before the residual can repair a discarded CASE.
+            let scanned = collect(reset_plan_states(plan.clone()).unwrap(), context.task_ctx())
+                .await
+                .unwrap();
+            assert_eq!(projected_ids(&scanned), vec![selected], "{format:?}");
+            let filtered = collect(
+                reset_plan_states(residual.clone()).unwrap(),
+                context.task_ctx(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(projected_ids(&filtered), vec![selected], "{format:?}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn vortex_single_file_scans_preserve_parallel_rows_and_projections() {
     let fixture = Fixture::new_with_format(true, DataFileFormat::Vortex).await;
@@ -1514,7 +1664,7 @@ async fn vortex_single_file_scans_preserve_parallel_rows_and_projections() {
     assert_eq!(ids, (0..ROWS).collect::<Vec<_>>());
 
     let plan = provider
-        .scan(&context.state(), Some(&vec![]), &[], None)
+        .scan(&context.state(), Some(&[]), &[], None)
         .await
         .unwrap();
     let batches = collect(plan, context.task_ctx()).await.unwrap();
@@ -1544,7 +1694,7 @@ async fn mixed_data_formats_preserve_rows_filters_and_deletes() {
         let provider = Arc::new(IcebergTableProvider::try_new(fixture.table.clone()).unwrap());
         let context = fixture.context();
         let plan = provider
-            .scan(&context.state(), Some(&vec![0]), &[], None)
+            .scan(&context.state(), Some(&[0]), &[], None)
             .await
             .unwrap();
         assert_eq!(plan.output_partitioning().partition_count(), 4);
@@ -2070,7 +2220,6 @@ async fn native_vortex_limits_keep_parallel_scan_outputs_after_optimization() {
                 source.try_pushdown_sort(&order).unwrap(),
                 SortOrderPushdownResult::Unsupported
             ));
-            assert!(source.with_preserve_order(true).is_none());
             // Physical filter rewrites must also retain the wrapper, rather than handing the
             // optimizer an unguarded official source that can later collapse to one partition.
             let filter: Arc<dyn PhysicalExpr> = Arc::new(BinaryExpr::new(
@@ -2375,7 +2524,7 @@ async fn exact_filters_enforce_required_decimal_date_predicates_without_residual
             let direct = provider
                 .scan(
                     &context.state(),
-                    Some(&vec![0]),
+                    Some(&[0]),
                     std::slice::from_ref(&filter),
                     None,
                 )
@@ -2850,7 +2999,7 @@ async fn parquet_dynamic_hints_preserve_signed_zero_equality() {
     let context = fixture.context();
     let provider = IcebergTableProvider::try_new(fixture.table).unwrap();
     let plan = provider
-        .scan(&context.state(), Some(&vec![4]), &[], None)
+        .scan(&context.state(), Some(&[4]), &[], None)
         .await
         .unwrap();
     let key: Arc<dyn PhysicalExpr> = Arc::new(Column::new("special_float", 0));
@@ -2922,7 +3071,7 @@ async fn parquet_initial_defaults_keep_decimal_and_uuid_values() {
     let context = fixture.context();
     let provider = IcebergTableProvider::try_new(fixture.table).unwrap();
     let plan = provider
-        .scan(&context.state(), Some(&vec![6, 7]), &[], None)
+        .scan(&context.state(), Some(&[6, 7]), &[], None)
         .await
         .unwrap();
     let batches = collect(plan, context.task_ctx()).await.unwrap();
