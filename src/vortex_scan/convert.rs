@@ -62,8 +62,6 @@ impl ScanExpressionConverter {
             return Ok(None);
         }
         if DynamicFilterTracking::classify(expr).contains_dynamic_filter() {
-            // A join's live predicate is an advisory hint. An exact projection must
-            // stay in DF: its future snapshots may be volatile or unrepresentable.
             if mode == Mode::Exact || expr.data_type(schema)? != DataType::Boolean {
                 return Ok(None);
             }
@@ -92,7 +90,7 @@ impl ExpressionConverter for ScanExpressionConverter {
     }
 }
 
-/// Deleted rows must not encounter errors in filters evaluated before row selection.
+/// Converts only infallible static filters for scans with deletes.
 pub(super) struct DeleteSafeConverter(pub(super) ScanExpressionConverter);
 
 impl ExpressionConverter for DeleteSafeConverter {
@@ -118,7 +116,6 @@ impl ExpressionConverter for DeleteSafeConverter {
         input_schema: &Schema,
         output_schema: &Schema,
     ) -> Result<ProcessedProjection> {
-        // Projection evaluation already applies the final selection first.
         self.0
             .split_projection(projection, input_schema, output_schema)
     }
@@ -129,7 +126,7 @@ fn contains_async(expr: &Arc<dyn PhysicalExpr>) -> bool {
 }
 
 pub(super) fn compatible(expr: &Arc<dyn PhysicalExpr>, schema: &Schema) -> Result<bool> {
-    // Preserve DataFusion's float comparison and membership behavior in the callback.
+    // Use DataFusion rules for floating-point comparisons and for IN predicates.
     if let Some(binary) = expr.downcast_ref::<BinaryExpr>()
         && matches!(
             binary.op(),
@@ -152,8 +149,7 @@ pub(super) fn compatible(expr: &Arc<dyn PhysicalExpr>, schema: &Schema) -> Resul
     {
         return Ok(false);
     }
-    // Vortex checks integer overflow, while DataFusion's array arithmetic wraps. Decimal
-    // add/subtract/multiply are checked in both engines; permit the unclamped same-type subset.
+    // Vortex gives an error on integer overflow. DataFusion uses wrapping arithmetic for arrays.
     if let Some(binary) = expr.downcast_ref::<BinaryExpr>()
         && matches!(
             binary.op(),
@@ -180,7 +176,7 @@ pub(super) fn compatible(expr: &Arc<dyn PhysicalExpr>, schema: &Schema) -> Resul
     {
         return Ok(false);
     }
-    // DataFusion extracts a struct child without applying its parent's validity.
+    // DataFusion gets the child of a struct without the validity of the parent.
     if let Some(function) = expr.downcast_ref::<ScalarFunctionExpr>()
         && ScalarFunctionExpr::try_downcast_func::<GetFieldFunc>(function).is_some()
     {
@@ -209,9 +205,8 @@ fn compatible_decimal_arithmetic(binary: &BinaryExpr, schema: &Schema) -> Result
     {
         return Ok(false);
     }
-    // Valid p-digit operands fit these results without rescaling or rounding. Requiring the
-    // full derived precision avoids Arrow's Decimal128 precision clamp at 38, where Vortex's
-    // wider decimal precision and its logical bounds can have different behavior.
+    // Arrow limits Decimal128 precision to 38 digits. Vortex can use more digits.
+    // If the full result fits, the two engines use the same precision and scale.
     let (result_precision, result_scale) = match binary.op() {
         Operator::Plus | Operator::Minus => (precision + 1, scale),
         Operator::Multiply => (2 * precision + 1, 2 * scale),
@@ -329,7 +324,7 @@ mod tests {
                 .unwrap();
             assert_eq!(&actual, &expected, "{cast}");
         }
-        // Vortex still declines casts that need different failure or decimal semantics.
+        // Vortex can reject a cast with different error or decimal behavior.
         let signed = Arc::new(Column::new("signed", 0));
         let narrowing: Arc<dyn PhysicalExpr> =
             Arc::new(CastExpr::new(signed, DataType::Int8, None));

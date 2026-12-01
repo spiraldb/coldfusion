@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Iceberg field IDs, evolution, defaults, and partition constants.
+//! The schema that a scan uses to read and normalize Iceberg fields.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -132,7 +132,7 @@ pub(super) fn field_id(field: &Field) -> Option<i32> {
         .ok()
 }
 
-/// Finds a primitive or struct field by ID without traversing repeated list/map values.
+/// Finds a primitive or struct field by ID. The search stops at lists and maps.
 pub(super) fn field_path(fields: &Fields, id: i32) -> Option<Vec<FieldRef>> {
     for field in fields {
         if field_id(field) == Some(id) {
@@ -148,7 +148,7 @@ pub(super) fn field_path(fields: &Fields, id: i32) -> Option<Vec<FieldRef>> {
     None
 }
 
-/// Retains missing equality keys under their historical struct ancestors.
+/// Adds missing equality keys to their parent structs from the schema history.
 pub(super) fn delete_read_schema(
     schema: &SchemaRef,
     history: &[SchemaRef],
@@ -184,8 +184,8 @@ pub(super) fn delete_read_schema(
             }
         } else {
             let mut field = path[0].as_ref().clone();
-            // A non-null struct default is populated from its subfields' defaults,
-            // so retain those definitions even when only one delete key is read.
+            // A non-null struct uses the defaults of all its fields.
+            // The scan must keep those defaults if it uses only one equality key.
             field.name = format!("__coldfusion_delete_key_{key}");
             while fields.iter().any(|existing| existing.name == field.name) {
                 field.name.push('_');
@@ -283,7 +283,7 @@ pub(super) fn normalization(
                         target.data_type(),
                         physical.data_type(),
                     ) {
-                        // Preserve nullable parents while matching children by field ID.
+                        // The reconstructed struct must keep the validity of the parent.
                         let nested = fields(
                             children.fields(),
                             target_fields,
@@ -362,7 +362,7 @@ fn literal(value: &Literal, dtype: &DType) -> Result<Expression> {
     Ok(lit(literal_scalar(value, dtype)?))
 }
 
-/// Materializes a missing field's default; a non-null struct default uses child defaults.
+/// Supplies an initial default for a field that the file does not have.
 pub(super) fn initial_default(field: &NestedFieldRef, dtype: &DType) -> Result<Scalar> {
     let Some(value) = &field.initial_default else {
         return if field.required {

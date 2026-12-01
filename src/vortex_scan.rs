@@ -92,14 +92,14 @@ pub(crate) async fn scan(
     let df_schema = DFSchema::try_from(schema.as_ref().clone())?;
     let mut converted = Vec::new();
     for (filter, support) in filters.iter().zip(filter_support) {
-        // Inexact filters retain a DF residual, which the physical optimizer can
-        // push into the scan once. Lowering them here would evaluate them twice.
+        // The physical optimizer can move the residual into the scan.
+        // A second copy here can cause the scan to evaluate the filter two times.
         if support != TableProviderFilterPushDown::Exact {
             continue;
         }
         let physical = state.create_physical_expr(filter.clone(), &df_schema)?;
-        // The closed Exact language only compares columns and constants, so it
-        // cannot fail on deleted rows.
+        // Exact predicates compare columns with constants. These comparisons cannot give
+        // an error on deleted rows.
         let expression = converter.try_convert(&physical, &schema)?.ok_or_else(|| {
             DataFusionError::Plan(format!("Cannot execute exact scan filter {filter}"))
         })?;
@@ -114,8 +114,6 @@ pub(crate) async fn scan(
     )
     .await
     .map_err(external)?;
-    // Let DataFusion repartition batches for CPU work when the scan has fewer
-    // physical Parquet tasks than its target partition count.
     let max_partitions = parquet_only
         .then(|| source.scan_partition_count())
         .transpose()

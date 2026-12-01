@@ -35,10 +35,9 @@ use datafusion::physical_plan::{
     DisplayFormatType, Partitioning, SendableRecordBatchStream, SortOrderPushdownResult,
 };
 
-/// Keeps the official Vortex adapter's scan outputs parallel across optimizer rewrites.
+/// Keeps the partition limits when the optimizer replaces the source.
 ///
-/// The pinned adapter funnels ordered or fetched scans into one output partition. Leave those
-/// operations in DataFusion while retaining its projection/filter pushdown and shared scan queue.
+/// The Vortex adapter uses one output partition for a scan with ordering or a fetch limit.
 #[derive(Debug)]
 pub(super) struct ParallelVortexSource {
     inner: Arc<dyn DataSource>,

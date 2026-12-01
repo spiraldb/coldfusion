@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Shared Iceberg storage handles for format readers.
+//! File handles that the layout readers share.
 
 use std::fmt;
 use std::ops::Range;
@@ -63,7 +63,7 @@ enum OpenedFormat {
 impl OpenedFile {
     pub(super) fn scan_splits(&self) -> SplitBy {
         match self.format {
-            // Subdividing a Parquet row group would decode its pages repeatedly.
+            // A split in a row group can cause two tasks to decode the same Parquet pages.
             OpenedFormat::Parquet(_) => SplitBy::Layout,
             OpenedFormat::Vortex(_) => SplitBy::default(),
         }

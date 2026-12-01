@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Arrow C Data Interface bridge for Iceberg's Arrow 59 boundary.
+//! Conversion between the Arrow schemas of Iceberg and DataFusion.
 
 use std::error::Error as StdError;
 
@@ -33,8 +33,8 @@ use iceberg::{Error, ErrorKind, Result};
 pub(crate) fn schema_to_arrow_schema(schema: &IcebergSchema) -> Result<Schema> {
     let schema = iceberg_schema_to_arrow_schema(schema)?;
     let mut schema = IcebergFFIArrowSchema::try_from(&schema).map_err(invalid_arrow)?;
-    // SAFETY: both versions implement the stable ArrowSchema ABI. This transfers
-    // ownership and clears the old release callback, preserving field metadata.
+    // SAFETY: The two versions use the ArrowSchema ABI. The import moves ownership
+    // and removes the release callback from the source.
     let schema = unsafe { FFI_ArrowSchema::from_raw((&raw mut schema).cast()) };
     Schema::try_from(&schema).map_err(invalid_arrow)
 }
@@ -55,7 +55,7 @@ pub(crate) fn arrow_schema_to_schema_auto_assign_ids(schema: &Schema) -> Result<
 #[cfg(test)]
 pub(crate) fn schema_for_iceberg(schema: &Schema) -> Result<IcebergArrowSchema> {
     let mut schema = FFI_ArrowSchema::try_from(schema).map_err(invalid_arrow)?;
-    // SAFETY: ownership moves through the stable ArrowSchema ABI, as above.
+    // SAFETY: The import moves ownership through the ABI as in `schema_to_arrow_schema`.
     let schema = unsafe { IcebergFFIArrowSchema::from_raw((&raw mut schema).cast()) };
     IcebergArrowSchema::try_from(&schema).map_err(invalid_arrow)
 }

@@ -221,7 +221,7 @@ mod tests {
             .unwrap();
         let source = pushed.updated_node.unwrap();
         let context = SessionContext::new();
-        // Reuse the planned source; an initial TRUE must not be frozen at planning.
+        // The same source must read the new filter after it first reads TRUE.
         for key in [2, 5] {
             dynamic.update(lookup(vec![Some(key)], 1, 9)).unwrap();
             let result = collect(

@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Refresh dynamic expressions through the same converter as static projections.
+//! A Vortex expression source for dynamic DataFusion filters.
 use std::fmt;
 use std::sync::Arc;
 

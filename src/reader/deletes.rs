@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Snapshot delete files evaluated inside Vortex scans.
+//! Position selections and equality filters from Iceberg delete files.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Summarize CPU-weighted Rust stacks from a presymbolicated samply profile."""
+"""Find the functions that use the most CPU time.
+
+Use a samply profile with its .syms.json file.
+"""
 
 import argparse
 import bisect

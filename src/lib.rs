@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Parallel Parquet and Vortex scans of Iceberg snapshots in DataFusion.
+//! Read-only access to Iceberg tables from DataFusion.
 
 mod arrow;
 mod predicate;
@@ -33,7 +33,7 @@ use datafusion::common::stats::Precision;
 use datafusion::common::{DataFusionError, Result, Statistics};
 use datafusion::logical_expr::{Expr, TableProviderFilterPushDown, TableType};
 use datafusion::physical_plan::ExecutionPlan;
-/// Iceberg APIs from the revision used by this provider.
+/// The Iceberg API for the types that this crate accepts.
 pub use iceberg;
 use iceberg::Runtime;
 use iceberg::table::Table;
@@ -42,9 +42,7 @@ use tokio::sync::OnceCell;
 
 use crate::arrow::schema_to_arrow_schema;
 
-/// Exposes an immutable Iceberg snapshot as parallel Parquet and Vortex scans.
-///
-/// Scans expose at least two partitions, using the session's target when larger.
+/// A DataFusion table for one Iceberg snapshot.
 #[derive(Debug)]
 pub struct IcebergTableProvider {
     table: Table,
@@ -82,10 +80,13 @@ fn view_typed_field(field: &Field) -> Field {
 }
 
 impl IcebergTableProvider {
-    /// Creates a provider for the current schema and snapshot of `table`.
+    /// Makes a provider from the schema and snapshot in the metadata of `table`.
+    ///
+    /// To use a different schema or snapshot, load the table again.
+    /// Then, make a new provider.
     pub fn try_new(table: Table) -> Result<Self> {
-        // Required fields without initial defaults must be physically present in
-        // valid Iceberg files. Check history by ID so renames retain eligibility.
+        // A correct Iceberg file contains each required field that has no initial default.
+        // The field ID stays the same after a rename.
         let exact_filter_columns = if table
             .metadata()
             .partition_specs_iter()
@@ -124,13 +125,17 @@ impl IcebergTableProvider {
         })
     }
 
-    /// Removes residuals for supported predicates on required fields without defaults.
+    /// Sets the exact filter pushdown option. The default is `true`.
     ///
-    /// Enabled by default.
-    /// Partitioned tables retain residuals because readers may synthesize partition
-    /// values from partition metadata. Optional fields and fields with defaults
-    /// retain residuals under this conservative eligibility rule.
-    /// This policy trusts valid Iceberg files and their field-ID or name mappings.
+    /// When this option is `false`, DataFusion keeps the residual filter.
+    ///
+    /// When this option is `true`, DataFusion can remove its residual filter for a
+    /// supported predicate. Each field must be top-level and required in each schema.
+    /// Each field must have no initial default in each schema. The Iceberg files
+    /// and their mappings by field ID or name must be correct.
+    ///
+    /// If a partition spec has fields, DataFusion keeps the residual filter.
+    /// The reader can get partition values from metadata.
     pub fn with_exact_filter_pushdown(mut self, enabled: bool) -> Self {
         self.exact_filter_pushdown = enabled;
         self

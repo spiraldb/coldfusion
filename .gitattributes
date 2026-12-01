@@ -1,2 +1,2 @@
-# Unified diff context lines include a required leading space.
+# Each context line in a unified diff starts with a space.
 patches/iceberg-rust/*.patch -whitespace

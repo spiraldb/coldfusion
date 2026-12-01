@@ -15,7 +15,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Conservative proofs used to enable speculative execution, never to reject a callback.
+//! Tests for infallibility and evaluation order.
+//!
+//! A negative result can prevent speculative evaluation of an expression.
+//! The expression can use a callback.
 use std::sync::Arc;
 
 use datafusion::arrow::datatypes::{DataType, Schema};
@@ -43,8 +46,7 @@ pub(super) fn infallible_node(expr: &Arc<dyn PhysicalExpr>, schema: &Schema) -> 
     {
         true
     } else if let Some(list) = expr.downcast_ref::<InListExpr>() {
-        // A constant, same-type primitive list only compares values; no casts,
-        // rescaling, or conditional list expressions can introduce an error.
+        // For literals of the same primitive type, a list predicate uses only comparisons.
         list.expr().data_type(schema).is_ok_and(|dtype| {
             comparable(&dtype)
                 && list.list().iter().all(|item| {
@@ -91,8 +93,8 @@ fn comparable(dtype: &DataType) -> bool {
 }
 
 pub(super) fn conditional(expr: &Arc<dyn PhysicalExpr>) -> bool {
-    // Unknown custom nodes and UDFs stay opaque. Only these known eager operators
-    // permit extracting non-column children into eagerly evaluated Vortex inputs.
+    // A callback can move a child expression to a Vortex input if the parent
+    // always evaluates that child.
     !(expr.is::<Column>()
         || expr.is::<Literal>()
         || expr.is::<CastExpr>()
@@ -106,7 +108,7 @@ pub(super) fn conditional(expr: &Arc<dyn PhysicalExpr>) -> bool {
             .is_some_and(|binary| !matches!(binary.op(), Operator::And | Operator::Or)))
 }
 
-/// Known DF operators whose result is an array, rather than a possibly checked scalar.
+/// Identifies DataFusion expressions that always give an array.
 pub(super) fn array_valued(expr: &Arc<dyn PhysicalExpr>) -> bool {
     if expr.is::<Column>() {
         true
