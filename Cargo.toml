@@ -53,7 +53,7 @@ serde_json = "1"
 tokio = { version = "1.47", default-features = false, features = ["rt-multi-thread", "sync"] }
 vortex = { git = "https://github.com/vortex-data/vortex.git", rev = "7b5dc3a10157aaabdca81fca3db76f9ce8eb3769", features = ["tokio"] }
 vortex-datafusion = { git = "https://github.com/vortex-data/vortex.git", rev = "7b5dc3a10157aaabdca81fca3db76f9ce8eb3769", default-features = false }
-vortex-parquet = { git = "https://github.com/spiraldb/vortex-parquet", rev = "0c4897dd460d76bc04bbc440ed63bc473edd529c" }
+vortex-parquet = { git = "https://github.com/spiraldb/vortex-parquet", rev = "0b43697c72f4c04bbad42264a734b0c5d73a8734" }
 
 [dev-dependencies]
 arrow-array-iceberg = { package = "arrow-array", version = "59.3.2", features = ["ffi"] }
