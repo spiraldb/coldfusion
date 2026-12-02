@@ -58,27 +58,25 @@ pub(crate) struct OpenedFile {
 #[derive(Clone)]
 enum OpenedFormat {
     Vortex(Arc<VortexFile>),
-    Parquet(Arc<ParquetFile>),
+    Parquet,
 }
 impl OpenedFile {
     pub(super) fn scan_splits(&self) -> SplitBy {
         match self.format {
             // A split in a row group can cause two tasks to decode the same Parquet pages.
-            OpenedFormat::Parquet(_) => SplitBy::Layout,
+            OpenedFormat::Parquet => SplitBy::Layout,
             OpenedFormat::Vortex(_) => SplitBy::default(),
         }
     }
 
-    pub(super) fn for_scan(&self, session: &VortexSession) -> Result<Arc<Self>> {
-        let reader = match &self.format {
-            OpenedFormat::Vortex(file) => file.layout_reader(),
-            OpenedFormat::Parquet(file) => file.new_reader(session),
+    pub(super) fn for_scan(self: &Arc<Self>) -> Result<Arc<Self>> {
+        match &self.format {
+            OpenedFormat::Vortex(file) => Ok(Arc::new(Self {
+                reader: file.layout_reader().map_err(to_iceberg_error)?,
+                ..self.as_ref().clone()
+            })),
+            OpenedFormat::Parquet => Ok(Arc::clone(self)),
         }
-        .map_err(to_iceberg_error)?;
-        Ok(Arc::new(Self {
-            reader,
-            ..self.clone()
-        }))
     }
 }
 
@@ -155,10 +153,10 @@ impl FileCache {
                                 .await
                                 .map_err(to_iceberg_error)?;
                                 OpenedFile {
-                                    schema: file.schema.clone(),
-                                    reader: file.reader.clone(),
-                                    source: file.source.clone(),
-                                    format: OpenedFormat::Parquet(Arc::new(file)),
+                                    schema: file.schema,
+                                    reader: file.reader,
+                                    source: file.source,
+                                    format: OpenedFormat::Parquet,
                                 }
                             }
                             DataFileFormat::Vortex => {
