@@ -105,7 +105,8 @@ impl FileCache {
             io,
             runtime,
             session,
-            parquet: ParquetFormat::new().with_options(ReaderOptions::from_env()),
+            parquet: ParquetFormat::new()
+                .with_options(ReaderOptions::from_env().with_pruning_proof_retention(false)),
             files: Cache::new(128),
         })
     }
