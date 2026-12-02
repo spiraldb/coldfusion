@@ -87,6 +87,11 @@ async fn natural_partitions_combine_row_ranges_selections_and_a_shared_limit() {
     let source = IcebergSource::prepare(&cache, schema.clone(), vec![task], None, vec![schema])
         .await
         .unwrap();
+    let cached = cache
+        .open(path.to_str().unwrap(), size, DataFileFormat::Parquet)
+        .await
+        .unwrap();
+    assert!(Arc::ptr_eq(&source.tasks[0].file.reader, &cached.reader));
     let all = source.scan(ScanRequest::default()).await.unwrap();
     assert_eq!(all.partition_count().into_inner(), Some(4));
     let request = ScanRequest {

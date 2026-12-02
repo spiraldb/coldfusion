@@ -102,7 +102,7 @@ pub(super) async fn load(
                 delete.file_format(),
             )
             .await?;
-        let opened = opened.for_scan(session)?;
+        let opened = opened.for_scan()?;
         let mut batches = ScanBuilder::new(session.clone(), opened.reader.clone())
             .into_array_stream()
             .map_err(to_iceberg_error)?

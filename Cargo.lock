@@ -6623,7 +6623,7 @@ dependencies = [
 [[package]]
 name = "vortex-parquet"
 version = "0.1.0"
-source = "git+https://github.com/spiraldb/vortex-parquet?rev=0b43697c72f4c04bbad42264a734b0c5d73a8734#0b43697c72f4c04bbad42264a734b0c5d73a8734"
+source = "git+https://github.com/spiraldb/vortex-parquet?rev=c5ee346d1d026517ba319db5c8c30b95ef6b8a6d#c5ee346d1d026517ba319db5c8c30b95ef6b8a6d"
 dependencies = [
  "arrow-array 58.4.2",
  "arrow-array 60.1.0",

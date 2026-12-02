@@ -146,7 +146,7 @@ impl IcebergSource {
                     "Encrypted files require an encryption-aware reader",
                 ));
             }
-            let file = file.for_scan(session)?;
+            let file = file.for_scan()?;
             let physical = schema::file_schema(file.schema.clone(), &task)?;
             let normalize = schema::normalization(&task, &read_schema, &physical, session)?;
             let output = if read_schema.as_struct() == schema.as_struct() {

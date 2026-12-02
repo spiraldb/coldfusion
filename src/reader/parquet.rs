@@ -15,10 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Parquet layout readers that share a segment source.
+//! Open a Parquet file for reuse across scans.
 
-use std::collections::BTreeMap;
-use std::ops::Range;
 use std::sync::Arc;
 
 use arrow_schema_reader::Schema as ReaderSchema;
@@ -26,56 +24,28 @@ use arrow_schema_reader::ffi::FFI_ArrowSchema as ReaderFFIArrowSchema;
 use datafusion::arrow::array::ffi::FFI_ArrowSchema;
 use datafusion::arrow::datatypes::{Schema, SchemaRef};
 use parquet_reader::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions};
-use vortex::error::{VortexResult, vortex_ensure, vortex_err};
-use vortex::layout::segments::{SegmentId, SegmentSource};
-use vortex::layout::{LayoutReaderRef, LayoutRef};
+use vortex::error::{VortexResult, vortex_err};
+use vortex::layout::LayoutReaderRef;
 use vortex::scan::DataSourceRef;
-use vortex::session::VortexSession;
 use vortex_parquet::file::FileHandle;
-use vortex_parquet::hierarchy::ParquetColumnChunk;
 use vortex_parquet::layout::ParquetField;
-use vortex_parquet::segments::SegmentTable;
 use vortex_parquet::{ParquetFormat, file_metadata};
 
 pub(super) struct ParquetFile {
     pub reader: LayoutReaderRef,
     pub source: DataSourceRef,
     pub schema: SchemaRef,
-    layout: LayoutRef,
-    segments: Arc<dyn SegmentSource>,
 }
 
 impl ParquetFile {
     pub async fn open(format: &ParquetFormat, handle: FileHandle) -> VortexResult<Self> {
         let opened = format.open_file(handle.clone()).await?;
-        let mut ranges = BTreeMap::new();
         let mut context = None;
         for layout in opened.layout.depth_first_traversal() {
             let layout = layout?;
             if let Some(field) = layout.as_opt::<ParquetField>() {
-                let data = field.data();
-                context.get_or_insert_with(|| data.ctx.clone());
-                let end = data
-                    .byte_offset
-                    .checked_add(data.byte_length)
-                    .ok_or_else(|| vortex_err!("Parquet column byte range overflow"))?;
-                let ids = field.segment_ids();
-                vortex_ensure!(ids.len() == 1, "Expected one logical column segment");
-                add_range(&mut ranges, ids[0], data.byte_offset..end)?;
-                for index in &data.offset_indexes {
-                    add_range(&mut ranges, index.id, index.range.clone())?;
-                }
-                for index in &data.column_indexes {
-                    add_range(&mut ranges, index.id, index.range.clone())?;
-                }
-                for bloom in &data.bloom_filters {
-                    add_range(&mut ranges, bloom.id, bloom.range.clone())?;
-                }
-            }
-            if let Some(column) = layout.as_opt::<ParquetColumnChunk>() {
-                let ids = column.segment_ids();
-                vortex_ensure!(ids.len() == 1, "Expected one physical column segment");
-                add_range(&mut ranges, ids[0], column.data().byte_range.clone())?;
+                context = Some(field.data().ctx.clone());
+                break;
             }
         }
         let (metadata, schema) = if let Some(context) = context {
@@ -91,43 +61,13 @@ impl ParquetFile {
                     .map_err(|error| vortex_err!("Parquet schema conversion failed: {error}"))?;
             (metadata, import_schema(arrow.schema())?)
         };
-        let source = format.open_data_source_with_metadata(handle.clone(), metadata)?;
-        let mut table = SegmentTable::new();
-        for (expected, range) in ranges {
-            let actual = table.push(range)?;
-            vortex_ensure!(
-                usize::try_from(*actual)? == expected,
-                "Noncontiguous Parquet segment IDs"
-            );
-        }
+        let source = format.open_data_source_with_metadata(handle, metadata)?;
         Ok(Self {
             reader: opened.reader,
             source,
             schema: Arc::new(schema),
-            layout: opened.layout,
-            segments: handle.segment_source(table)?,
         })
     }
-
-    pub fn new_reader(&self, session: &VortexSession) -> VortexResult<LayoutReaderRef> {
-        self.layout.new_reader(
-            "parquet".into(),
-            self.segments.clone(),
-            session,
-            &Default::default(),
-        )
-    }
-}
-
-fn add_range(
-    ranges: &mut BTreeMap<usize, Range<u64>>,
-    id: SegmentId,
-    range: Range<u64>,
-) -> VortexResult<()> {
-    if let Some(previous) = ranges.insert(usize::try_from(*id)?, range.clone()) {
-        vortex_ensure!(previous == range, "Conflicting Parquet segment ranges");
-    }
-    Ok(())
 }
 
 fn import_schema(schema: &ReaderSchema) -> VortexResult<Schema> {
@@ -171,7 +111,7 @@ mod tests {
         let handle = file_handle(path.to_str().unwrap(), fs.as_ref(), &session).await?;
         let file = ParquetFile::open(&ParquetFormat::new(), handle).await?;
         assert_eq!(file.schema, schema);
-        assert_eq!(file.new_reader(&session)?.row_count(), 0);
+        assert_eq!(file.reader.row_count(), 0);
         Ok(())
     }
 }
