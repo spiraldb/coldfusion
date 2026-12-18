@@ -28,6 +28,8 @@ use datafusion::common::{DataFusionError, Result};
 use datafusion::physical_expr::PhysicalExpr;
 use datafusion::physical_expr::expressions::{Column, Literal};
 use vortex::array::arrays::ConstantArray;
+use vortex::array::kernel::SupportsFn;
+use vortex::array::optimizer::kernels::ArrayKernels;
 use vortex::array::{ArrayRef, ExecutionCtx, IntoArray};
 use vortex::arrow::{ArrowSessionExt, ExecuteArrowExt};
 use vortex::dtype::DType;
@@ -253,6 +255,11 @@ impl fmt::Display for Options {
         self.expression.fmt(f)
     }
 }
+
+pub(super) fn register(kernels: &ArrayKernels) {
+    kernels.register_scalar_fn(DFScalarFn);
+}
+
 #[derive(Clone)]
 struct DFScalarFn;
 impl ScalarFnVTable for DFScalarFn {
@@ -279,6 +286,9 @@ impl ScalarFnVTable for DFScalarFn {
             );
         }
         Ok(options.dtype.clone())
+    }
+    fn supports(&self, _: SupportsFn<'_>, options: &Options, args: &[DType]) -> bool {
+        self.return_dtype(options, args).is_ok()
     }
     fn execute(
         &self,

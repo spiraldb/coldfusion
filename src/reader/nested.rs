@@ -29,6 +29,8 @@ use datafusion::arrow::datatypes::{DataType, FieldRef};
 use iceberg::Result;
 use iceberg::spec::NestedFieldRef;
 use vortex::array::arrays::ConstantArray;
+use vortex::array::kernel::SupportsFn;
+use vortex::array::optimizer::kernels::ArrayKernels;
 use vortex::array::{ArrayRef, ExecutionCtx, IntoArray};
 use vortex::arrow::{ArrowSessionExt, ExecuteArrowExt};
 use vortex::dtype::DType;
@@ -55,6 +57,10 @@ pub(super) fn transform(
         .map_err(to_iceberg_error)?;
     Expression::try_new(
         NestedFieldTransform.bind(Options(Arc::new(Fields {
+            source_dtype: session
+                .arrow()
+                .from_arrow_field(&source)
+                .map_err(to_iceberg_error)?,
             source,
             target,
             defaults,
@@ -65,6 +71,7 @@ pub(super) fn transform(
     .map_err(to_iceberg_error)
 }
 struct Fields {
+    source_dtype: DType,
     source: FieldRef,
     target: FieldRef,
     defaults: Arc<HashMap<i32, NestedFieldRef>>,
@@ -95,6 +102,11 @@ impl fmt::Display for Options {
         f.write_str(self.0.target.name())
     }
 }
+
+pub(super) fn register(kernels: &ArrayKernels) {
+    kernels.register_scalar_fn(NestedFieldTransform);
+}
+
 #[derive(Clone)]
 struct NestedFieldTransform;
 impl ScalarFnVTable for NestedFieldTransform {
@@ -110,6 +122,10 @@ impl ScalarFnVTable for NestedFieldTransform {
     }
     fn return_dtype(&self, o: &Options, _: &[DType]) -> VortexResult<DType> {
         Ok(o.0.dtype.clone())
+    }
+    fn supports(&self, _: SupportsFn<'_>, options: &Options, args: &[DType]) -> bool {
+        // A nullable parent can widen the source field's nullability.
+        matches!(args, [arg] if arg.eq_ignore_nullability(&options.0.source_dtype))
     }
     fn execute(
         &self,
