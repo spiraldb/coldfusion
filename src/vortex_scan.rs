@@ -34,6 +34,7 @@ use datafusion::physical_plan::ExecutionPlan;
 use iceberg::Runtime;
 use iceberg::scan::FileScanTask;
 use iceberg::spec::DataFileFormat;
+use vortex::array::optimizer::kernels::ArrayKernelsExt;
 use vortex::expr::and_collect;
 use vortex_datafusion::convert::ExpressionConverter;
 use vortex_datafusion::v2::VortexDataSource;
@@ -67,14 +68,16 @@ pub(crate) async fn scan(
     let cache = provider
         .file_cache
         .get_or_try_init(|| async {
-            FileCache::new(
+            let cache = FileCache::new(
                 table.file_io().clone(),
                 provider
                     .reader_runtime
                     .clone()
                     .unwrap_or_else(Runtime::current),
             )
-            .await
+            .await?;
+            df_scalar::register(&cache.session().kernels());
+            Ok::<_, iceberg::Error>(cache)
         })
         .await
         .map_err(external)?;

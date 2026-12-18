@@ -30,6 +30,7 @@ use iceberg::{Error, ErrorKind, Result, Runtime};
 use moka::future::Cache;
 use vortex::VortexSessionDefault;
 use vortex::array::buffer::BufferHandle;
+use vortex::array::optimizer::kernels::ArrayKernelsExt;
 use vortex::arrow::ArrowSessionExt;
 use vortex::buffer::{Alignment, ByteBuffer};
 use vortex::error::{VortexResult, vortex_err};
@@ -44,7 +45,7 @@ use vortex_parquet::file::FileHandle;
 use vortex_parquet::options::ReaderOptions;
 
 use super::parquet::ParquetFile;
-use super::to_iceberg_error;
+use super::{deletes, nested, to_iceberg_error};
 use crate::arrow::schema_to_arrow_schema;
 
 #[derive(Clone)]
@@ -101,6 +102,8 @@ impl FileCache {
             .io()
             .spawn(async { VortexSession::default() })
             .await?;
+        deletes::register(&session.kernels());
+        nested::register(&session.kernels());
         Ok(Self {
             io,
             runtime,

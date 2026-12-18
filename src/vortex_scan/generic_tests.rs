@@ -36,12 +36,13 @@ mod tests {
     use datafusion::physical_plan::joins::{HashExpr, HashTableLookupExpr, Map, SeededRandomState};
     use vortex::VortexSessionDefault;
     use vortex::array::VortexSessionExecute;
+    use vortex::array::optimizer::kernels::ArrayKernelsExt;
     use vortex::arrow::{ArrowSessionExt, ExecuteArrowExt};
     use vortex::expr::{ArrayExprExt, Expression};
     use vortex::session::VortexSession;
     use vortex_datafusion::convert::ExpressionConverter;
 
-    use super::super::df_scalar::Mode;
+    use super::super::df_scalar::{self, Mode};
     fn try_convert(
         expr: &Arc<dyn PhysicalExpr>,
         schema: &datafusion::arrow::datatypes::Schema,
@@ -104,6 +105,23 @@ mod tests {
                 &mut session.create_execution_ctx(),
             )
             .unwrap()
+    }
+
+    #[test]
+    fn callback_support_matches_the_bound_input_fields() {
+        let session = VortexSession::default();
+        let kernels = session.kernels();
+        df_scalar::register(&kernels);
+        let schema = input().schema();
+        let expr = try_convert(&lookup(vec![Some(2)], 1, 17), &schema)
+            .unwrap()
+            .unwrap();
+        let function = expr.as_scalar().unwrap();
+        let dtype = session.arrow().from_arrow_field(schema.field(1)).unwrap();
+        assert!(kernels.supports(function, &[dtype]));
+        let other = session.arrow().from_arrow_field(schema.field(0)).unwrap();
+        assert!(!kernels.supports(function, &[other]));
+        assert!(!kernels.supports(function, &[]));
     }
 
     #[test]

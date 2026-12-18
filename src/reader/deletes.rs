@@ -34,6 +34,8 @@ use futures::TryStreamExt;
 use iceberg::scan::FileScanTask;
 use iceberg::spec::{DataContentType, Schema};
 use iceberg::{Error, ErrorKind, Result};
+use vortex::array::kernel::SupportsFn;
+use vortex::array::optimizer::kernels::ArrayKernels;
 use vortex::array::{ArrayRef, ExecutionCtx, VortexSessionExecute};
 use vortex::arrow::{ArrowSessionExt, ExecuteArrowExt};
 use vortex::dtype::{DType, Nullability};
@@ -231,6 +233,11 @@ pub(super) async fn load(
                 })
                 .collect::<Vec<_>>();
             let options = DeleteKeys(Arc::new(KeySet {
+                key_dtypes: keys
+                    .iter()
+                    .map(|key| session.arrow().from_arrow_field(key))
+                    .collect::<VortexResult<Vec<_>>>()
+                    .map_err(to_iceberg_error)?,
                 fields: keys,
                 rows,
                 converter,
@@ -298,6 +305,7 @@ fn canonical_keys(columns: Vec<ArrowArrayRef>) -> Vec<ArrowArrayRef> {
         .collect()
 }
 struct KeySet {
+    key_dtypes: Vec<DType>,
     fields: Vec<FieldRef>,
     rows: HashSet<Vec<u8>>,
     converter: RowConverter,
@@ -325,6 +333,11 @@ impl fmt::Debug for DeleteKeys {
         fmt::Display::fmt(self, f)
     }
 }
+
+pub(super) fn register(kernels: &ArrayKernels) {
+    kernels.register_scalar_fn(KeepUndeleted);
+}
+
 #[derive(Clone)]
 struct KeepUndeleted;
 impl ScalarFnVTable for KeepUndeleted {
@@ -340,6 +353,14 @@ impl ScalarFnVTable for KeepUndeleted {
     }
     fn return_dtype(&self, _: &DeleteKeys, _: &[DType]) -> VortexResult<DType> {
         Ok(DType::Bool(Nullability::NonNullable))
+    }
+    fn supports(&self, _: SupportsFn<'_>, keys: &DeleteKeys, args: &[DType]) -> bool {
+        let expected = &keys.0.key_dtypes;
+        args.len() == expected.len()
+            && args
+                .iter()
+                .zip(expected)
+                .all(|(arg, key)| arg.eq_ignore_nullability(key))
     }
     fn execute(
         &self,
